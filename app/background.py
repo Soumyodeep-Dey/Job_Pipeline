@@ -46,7 +46,8 @@ def schedule_due(db, at=None):
         pending = db.scalar(select(BackgroundTask.id).where(BackgroundTask.schedule_id == schedule.id,
                                 BackgroundTask.status.in_(["queued", "running"])))
         if pending is None:
-            enqueue(db, schedule.payload, schedule.id, at)
+            payload = {**schedule.payload, "follow_pages": True, "india_only": True} if start else schedule.payload
+            enqueue(db, payload, schedule.id, at)
         # Coalesce missed occurrences into one; never replay an offline backlog.
         schedule.next_run_at = start + timedelta(days=1) if start else at + timedelta(minutes=schedule.interval_minutes)
     db.commit()

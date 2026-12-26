@@ -24,7 +24,8 @@ def now():
 
 def destination(job, evidence):
     """Match the provider and tenant in discovery evidence before sharing a PDF."""
-    if not evidence or not job.source_url:
+    from app.discovery.vacancies import unavailable
+    if not evidence or unavailable(evidence) or not job.source_url:
         return None
     url = urlsplit(job.source_url)
     board = urlsplit(evidence.board_url)

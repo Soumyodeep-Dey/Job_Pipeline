@@ -3,7 +3,10 @@ from app.discovery.matching import contains
 
 INDIA_LOCATIONS = ("India", "Bengaluru", "Bangalore", "Kolkata", "Hyderabad", "Pune",
                    "Gurugram", "Gurgaon", "Noida", "Chennai", "Mumbai", "Delhi",
-                   "Ahmedabad", "Chandigarh", "Kochi", "Coimbatore", "Indore", "Jaipur")
+                   "Ahmedabad", "Chandigarh", "Kochi", "Coimbatore", "Indore", "Jaipur",
+                   "Navi Mumbai", "Mohali", "Vadodara", "Nagpur", "Mysuru", "Mysore",
+                   "Thiruvananthapuram", "Trivandrum", "Bhubaneswar", "Visakhapatnam",
+                   "Surat", "Lucknow", "Gandhinagar", "Mangaluru")
 
 
 def india_opportunity(job):

@@ -83,3 +83,5 @@ h1{font-size:25px}
 .workspace{display:block}
 }
 
+
+.work-modes {display:flex; flex-wrap:wrap; gap:1rem; padding:.75rem; border:1px solid #adb9bf; border-radius:.5rem} .work-modes label {display:inline-flex; align-items:center; gap:.4rem; margin:0} .work-modes input {order:-1}

@@ -39,7 +39,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Job Pipeline - Phase 10.1", lifespan=lifespan)
+app = FastAPI(title="Job Pipeline - Phase 11", lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(","))
 app.include_router(operations_router)
@@ -53,7 +53,13 @@ def dashboard():
 
 app.include_router(discovery_router)
 app.include_router(resume_router)
+from app.master import router as master_router
+app.include_router(master_router)
 app.include_router(coverage_router)
+from app.discovery.refresh import router as refresh_router
+from app.discovery.vacancies import OPEN
+from app.models import JobEvidence
+app.include_router(refresh_router)
 app.include_router(automation_router)
 app.include_router(application_router)
 from app.tailoring import router as tailoring_router
@@ -162,7 +168,7 @@ def list_jobs(
     db: DB, company: str | None = None, status: Status | None = None,
     location: str | None = None, min_match_score: float | None = Query(None, ge=0, le=100),
     offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500),
-    scope: Literal["all", "india", "history"] = "all",
+    scope: Literal["all", "india", "history", "opportunities"] = "all",
     target_only: bool = False,
 ):
     query = select(Job, Company.name).join(Company)
@@ -183,8 +189,15 @@ def list_jobs(
         from app.discovery.service import get_profile
         roles = get_profile(db).target_roles if target_only else []
         # Apply the same word-boundary policy before pagination on both databases.
+        inactive = set(db.scalars(select(JobEvidence.job_id).where(
+            JobEvidence.explanation["availability"]["state"].as_string().in_(["unlisted","changed","excluded"]))))
+        def visible(job):
+            india = india_opportunity(job) and job.job_id not in inactive
+            if scope == "opportunities":
+                return india and job.status in OPEN
+            return scope == "all" or india == (scope == "india")
         rows = [row for row in db.execute(query)
-                if (scope == "all" or india_opportunity(row[0]) == (scope == "india"))
+                if visible(row[0])
                 and (not roles or target_role_matches(row[0].role, roles))][offset:offset + limit]
     return [job_response(job, name) for job, name in rows]
 

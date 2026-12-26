@@ -93,10 +93,12 @@ class Fetcher:
                                 raise SourceError("Source asks for a later retry; run discovery later")
                             time.sleep(max(1, int(wait)))
                             continue
+                    # Some official boards contain hundreds of full HTML descriptions.
+                    byte_limit = (32 if urlsplit(url).hostname in API_HOSTS else 8) * 1024 * 1024
                     chunks = bytearray()
                     for chunk in response.iter_bytes():
                         chunks.extend(chunk)
-                        if len(chunks) > 8 * 1024 * 1024 or time.monotonic() >= self.deadline:
+                        if len(chunks) > byte_limit or time.monotonic() >= self.deadline:
                             raise SourceError("Source response exceeds the size/time budget")
                     return response.status_code, response.headers, bytes(chunks)
             except httpx.HTTPError as exc:
@@ -173,6 +175,27 @@ def board_from_url(url):
     return Board(provider, token, f"https://{parts.hostname}/{token}")
 
 
+OPENINGS_PAGE = re.compile(
+    r"/(?:jobs|all-jobs|job-listing|open-roles|open-positions|openings|job-openings|current-openings|view-all-jobs|vacancies)/?$",
+    re.I)
+
+
+def linked_boards(page, links):
+    boards = {}
+    for link in links:
+        absolute = urljoin(page, link)
+        parts = urlsplit(absolute)
+        if parts.scheme == "https" and parts.netloc == "my.greenhouse.io" and parts.path == "/users/sign_in":
+            # A board identifier on the official site is sufficient. Never request sign-in.
+            token = parse_qs(parts.query).get("job_board", [""])[0]
+            if re.fullmatch(r"[\w-]{1,100}", token, re.ASCII):
+                absolute = "https://job-boards.greenhouse.io/" + token
+        board = board_from_url(absolute)
+        if board:
+            boards[(board.provider, board.token)] = board
+    return boards
+
+
 def resolve_board(career_page, fetcher):
     direct = board_from_url(career_page)
     if direct:
@@ -185,10 +208,32 @@ def resolve_board(career_page, fetcher):
         return direct
     parser = PageParser()
     parser.feed(content.decode("utf-8", errors="replace"))
-    boards = {board for link in parser.links if (board := board_from_url(urljoin(final_url, link)))}
+    boards = linked_boards(final_url, parser.links)
+    # Follow explicit openings links only, one hop on the workbook host or www alias.
+    if not boards:
+        follow = []
+        for link in parser.links:
+            parts = urlsplit(urljoin(final_url, link))
+            if (parts.scheme != "https" or parts.netloc not in aliases - set(BOARD_HOSTS)
+                    or not OPENINGS_PAGE.search(parts.path)):
+                continue
+            url = parts._replace(query="", fragment="").geturl()
+            if url.rstrip("/") != final_url.rstrip("/") and url not in follow:
+                follow.append(url)
+        for url in follow[:2]:
+            try:
+                dest, body = fetcher.get(url, aliases)
+            except SourceError:
+                continue
+            if board := board_from_url(dest):
+                boards[(board.provider, board.token)] = board
+            else:
+                child = PageParser()
+                child.feed(body.decode("utf-8", errors="replace"))
+                boards.update(linked_boards(dest, child.links))
     if len(boards) != 1:
         raise SourceError("Unsupported career page: expected one linked Greenhouse, Lever, Ashby or SmartRecruiters board")
-    return boards.pop()
+    return next(iter(boards.values()))
 
 
 def canonical_url(url):
@@ -203,14 +248,25 @@ def canonical_url(url):
     return urlunsplit(("https", parts.netloc.lower(), parts.path.rstrip("/"), urlencode(sorted(query)), ""))
 
 
+def requirement_lines(value):
+    # Keep list items and headings separate without changing submission fingerprints.
+    text = unescape(str(value or ""))
+    text = re.sub(r"</?(?:h[1-6]|li|p|div|ul|ol|br|section|tr)\b[^>]*>", "\n", text, flags=re.I)
+    return "\n".join(row for line in text.splitlines() if (row := plain_text(line)))
+
+
 def normalize_job(raw, board):
     if board.provider.startswith("greenhouse"):
         title, identifier, url = raw["title"], raw["id"], raw["absolute_url"]
         location = (raw.get("location") or {}).get("name", "")
         description = plain_text(raw.get("content"))
+        structured = requirement_lines(raw.get("content"))
     elif board.provider.startswith("lever"):
         title, identifier, url = raw["text"], raw["id"], raw["hostedUrl"]
         categories = raw.get("categories") or {}
+        structured = requirement_lines("\n".join([raw.get("description") or raw.get("descriptionPlain") or "",
+            *[str(item.get("text", "")) + "\n" + str(item.get("content", "")) for item in raw.get("lists", [])],
+            raw.get("additional") or raw.get("additionalPlain") or ""]))
         location = "; ".join(categories.get("allLocations") or [categories.get("location", "")])
         description = plain_text(" ".join([raw.get("descriptionPlain") or raw.get("description") or "",
             *[str(item.get("text", "")) + " " + str(item.get("content", "")) for item in raw.get("lists", [])],
@@ -221,10 +277,11 @@ def normalize_job(raw, board):
         location = "; ".join([raw.get("location") or "", *[
             item.get("location", "") for item in raw.get("secondaryLocations", [])]])
         description = plain_text(raw.get("descriptionPlain") or raw.get("descriptionHtml"))
+        structured = requirement_lines(raw.get("descriptionHtml") or raw.get("descriptionPlain"))
     if not isinstance(title, str) or not title.strip() or not str(identifier).strip():
         raise SourceError("Posting is missing title or provider ID")
     return {"external_id": str(identifier), "title": title.strip(), "location": location,
-            "description": description, "url": canonical_url(url)}
+            "description": description, "requirements_text": structured, "url": canonical_url(url)}
 
 
 def fetch_jobs(board, fetcher, limit, job_offset=0):
@@ -294,11 +351,12 @@ def fetch_smartrecruiters(board, fetcher, limit, job_offset):
             location = item.get('location') or {}
             sections = item.get('jobAd', {}).get('sections', {})
             description = plain_text(' '.join(str(v.get('text','')) for v in sections.values() if isinstance(v,dict)))
+            structured = requirement_lines("\n".join(k + "\n" + str(v.get("text", "")) for k,v in sections.items() if isinstance(v,dict)))
             title = item['name']
             if not isinstance(title,str) or not title.strip(): raise ValueError('Missing title')
             jobs.append({'external_id':identifier, 'title':title.strip(),
                          'location':'; '.join(str(location.get(k) or '') if k != 'country' else ('India' if str(location.get(k,'')).lower() == 'in' else str(location.get(k) or '')) for k in ('city','region','country')),
-                         'description':description, 'url':canonical_url(item['postingUrl'])})
+                         'description':description, 'requirements_text':structured, 'url':canonical_url(item['postingUrl'])})
         except (SourceError, ValueError, KeyError, TypeError, AttributeError) as exc:
             errors.append(f'SmartRecruiters posting detail failed: {str(exc)[:160]}')
     return jobs, errors, job_offset + len(records) < total

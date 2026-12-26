@@ -14,6 +14,7 @@ from app.dispatch_policy import budget, reserve_slot
 from app.form_questions import QuestionsNeeded, known_answers, questions_resolved, remember_questions
 from app.dispatch import destination, now, packet
 from app.discovery.location import india_opportunity
+from app.discovery.vacancies import unavailable
 from app.discovery.matching import target_role_matches
 from app.discovery.service import get_profile
 from app.discovery.sources import Fetcher, board_from_url, normalize_job
@@ -77,10 +78,10 @@ def consider(db, job):
     if prep and prep.submitted_on:
         return None
     ev = db.get(JobEvidence,job.job_id)
-    if not ev:
+    if not ev or unavailable(ev):
         return None
     proposal = latest(db,job.job_id)
-    if proposal is None or (proposal.status in ("pending","approved") and stale_reason(db,job,proposal)):
+    if proposal is None or proposal.status == "superseded" or (proposal.status in ("pending","approved") and stale_reason(db,job,proposal)):
         from app.resumes import master_resume_id
         if master_resume_id(db):
             create_proposal(job.job_id,ProposalInput(),db)

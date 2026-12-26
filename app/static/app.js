@@ -24,6 +24,7 @@ async function action(control, work) {
 function option(value, text) { const el=node('option',text); el.value=value; return el; }
 statuses.forEach(s => $('filter-status').append(option(s,s)));
 function show(view) {
+  if(view==='resumes') showMasterDraft().catch(error=>notice(error.message,true));
   if(view==='automation')loadDispatch().catch(e=>notice(e.message,true));
   if(view==='profile') loadApplicantProfile().catch(error=>notice(error.message,true));
   if(view==='applications') loadApplications().catch(error=>notice(error.message,true));
@@ -36,13 +37,25 @@ async function allPages(path, size=500) {
   let rows=[];
   for(let start=0;;start+=size) { const page=await api(`${path}?limit=${size}&offset=${start}`); rows.push(...page); if(page.length<size) return rows; }
 }
+let vacancyInfo = {};
+$('refresh-boards').onclick = () => action($('refresh-boards'),async()=>{
+  const result = await send('/discovery/refresh','POST',{});
+  $('refresh-boards-info').textContent = result.companies+' companies queued · '+result.already_queued_or_running+' already pending. Follow progress in Background tasks, then refresh the workspace.';
+  document.dispatchEvent(new Event('tasks-changed'));
+});
+function vacancyLabel(info) {
+  if(!info?.checked_at) return 'Awaiting a board check';
+  const label = {listed:'Listed',unlisted:'No longer listed',changed:'Posting changed',excluded:'Excluded after update'}[info.state];
+  return label+' · '+new Date(info.checked_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST';
+}
 async function loadJobs() {
   const version=++jobsVersion;
   const params=new URLSearchParams();
   for(const input of $('filters').elements) if(input.name && input.value.trim()) params.set(input.name,input.value.trim());
   params.set('offset',offset); params.set('limit',20);
-  const result=await api('/jobs?'+params);
+  const [result,checks]=await Promise.all([api('/jobs?'+params),api('/discovery/vacancies')]);
   if(version!==jobsVersion) return;
+  vacancyInfo=checks;
   jobs=result;
   $('page-label').textContent=`Page ${offset/20+1} · ${jobs.length} jobs`;
   $('previous').disabled=offset===0; $('next').disabled=jobs.length<20;
@@ -53,7 +66,14 @@ function renderJobs() {
   if(!jobs.length) $('job-list').append(node('p','No jobs match this view and its filters. Check discovery run results for source errors, or switch to history to inspect excluded jobs.','empty'));
   for(const job of jobs) {
     const button=node('button',undefined,'job-card'+(selected?.job_id===job.job_id?' selected':''));
-    button.append(node('small',job.company),node('strong',job.role),node('small',job.location || 'Location not specified'),node('br'),node('span',job.status,'badge'),node('small',`Suitability ${job.match_score ?? '—'} / 100`));
+    button.append(node('small',job.company),node('strong',job.role),node('small',job.location || 'Location not specified'),node('br'),node('span',vacancyInfo[job.job_id]?.rule_exclusion?'Excluded by discovery':job.status,'badge'),node('small',`Suitability ${job.match_score ?? '—'} / 100`));
+    const info=vacancyInfo[job.job_id];
+    if(info && !info.rule_exclusion) {
+      button.append(node('small',vacancyLabel(info)));
+      if(info.preview?.percent!=null) button.append(node('small','Estimated résumé coverage '+info.preview.percent+'%'));
+      if(info.experience_gap) button.append(node('small',info.experience_gap,'error'));
+      else if(info.years!=null) button.append(node('small','Suggested minimum '+info.years+' years'));
+    }
     button.onclick=()=>action(button,()=>openJob(job)); $('job-list').append(button);
   }
 }
@@ -65,11 +85,24 @@ async function openJob(job) {
   const [approval,history,evidence]=await Promise.all([api(`/jobs/${id}/approval`),api(`/jobs/${id}/resume-assessments`),fetch(`/jobs/${id}/discovery`).then(async r=>{if(r.status===404)return null; if(!r.ok)throw new Error('Could not load discovery evidence'); return r.json();})]);
   if(version!==detailVersion) return;
   const panel=$('detail'); panel.replaceChildren(node('p',job.company,'eyebrow'),node('h2',job.role),node('p',job.location || 'Location not specified','muted'));
-  panel.append(node('span',approval.status,'badge'),node('span',`Approval: ${approval.method}`,'badge'));
+  panel.append(node('span',vacancyInfo[job.job_id]?.rule_exclusion?'Excluded by discovery':approval.status,'badge'),node('span',`Approval: ${approval.method}`,'badge'));
   panel.append(node('p',`Résumé coverage: ${approval.resume_match_percent == null ? 'Unknown' : approval.resume_match_percent.toFixed(1)+'%'} · Suitability: ${job.match_score ?? 'Unknown'}`));
+  const vacancy=evidence?.explanation?.availability;
+  if(vacancy) {
+    panel.append(node('p',vacancyLabel(vacancy)));
+    if(vacancyInfo[job.job_id]?.experience_gap) panel.append(node('p',vacancyInfo[job.job_id].experience_gap,'error'));
+    if(vacancy.reason) panel.append(node('p',vacancy.reason+(vacancy.current_title?' Current title: '+vacancy.current_title:''),'error'));
+  }
   if(job.source_url) { try { const url=new URL(job.source_url); if(['http:','https:'].includes(url.protocol)){const a=node('a','Open original posting ↗'); a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';panel.append(a);} } catch {} }
-  const description=node('details'); description.open=true;description.append(node('summary','Job description'),node('p',evidence?.description || 'No discovery description is stored for this job. Use the original posting to verify requirements.','description'));panel.append(description);if(evidence?.explanation?.disposition==='excluded')panel.append(node('p','Discovery excluded this posting using matching rules. A Rejected tracking status alone is not evidence of an employer rejection.','muted'));
-  if(evidence) panel.append(jsonDetails('Discovery explanation & warnings',evidence.explanation));
+  const description=node('details'); description.open=true;description.append(node('summary','Job description'),node('p',evidence?.explanation?.requirements_text || evidence?.description || 'No discovery description is stored for this job. Use the original posting to verify requirements.','description'));panel.append(description);if(evidence?.explanation?.disposition==='excluded')panel.append(node('p','Discovery excluded this posting using matching rules. A Rejected tracking status alone is not evidence of an employer rejection.','muted'));
+  if(evidence) {
+    const {requirements_text,...explanation}=evidence.explanation;
+    panel.append(jsonDetails('Discovery explanation & warnings',explanation));
+  }
+  if(['changed','unlisted','excluded'].includes(vacancy?.state)){
+    panel.append(node('p','This original listing is in history. Refresh employer listings to check it again.'));
+    return;
+  }
   panel.append(jsonDetails('Résumé assessment history',history));
   const form=node('form'); const skills=node('textarea'); skills.value=job.required_skills || '';skills.maxLength=10000;
   const skillsLabel=node('label','Required skills (one per comma, semicolon or line)');skillsLabel.append(skills);
@@ -110,25 +143,25 @@ function renderCompanies() {
 $('company-search').oninput=renderCompanies;
 function runCard(run) {
   const card=node('div',undefined,'card');card.append(node('strong',`${run.status} · ${new Date(run.started_at).toLocaleString()}`));
-  for(const r of run.results){card.append(node('p',`${r.company}: ${r.created} created · ${r.auto_approved || 0} auto-approved · ${r.duplicates} duplicates · ${r.status}`));if(r.next_offset!=null)card.append(node('p',`Continue ${r.company} with starting offset ${r.next_offset}.`,'muted'));}
+  for(const r of run.results){card.append(node('p',`${r.company}: ${r.created} created · ${r.auto_approved || 0} auto-approved · ${r.refreshed||0} refreshed · ${r.unlisted||0} unlisted · ${r.changed||0} changed · ${r.duplicates} previously stored · ${r.excluded||0} excluded · ${r.outside_india||0} outside India or unknown · ${r.status}`));if(r.next_offset!=null)card.append(node('p',`Continue ${r.company} with starting offset ${r.next_offset}.`,'muted'));}
   card.append(jsonDetails('Run details and source errors',run));return card;
 }
 async function loadRuns(){const runs=await api('/discovery/runs?limit=20');$('run-list').replaceChildren(...runs.map(runCard));if(!runs.length)$('run-list').append(node('p','No discovery runs yet.','empty'));}
-$('discovery-form').onsubmit=e=>{e.preventDefault();const body={company_ids:[...selectedCompanies],max_jobs_per_company:Number($('discovery-limit').value),job_offset:Number($('discovery-offset').value)};action($('discovery-form'),async()=>{if(!body.company_ids.length)throw new Error('Select at least one company.');const task=await send('/discovery/tasks','POST',body);$('discovery-result').replaceChildren(node('p',`Task ${task.id} queued. Open Background tasks to follow progress.`));notice('Discovery queued. You can close the browser; the worker will continue.');document.dispatchEvent(new Event('tasks-changed'));});};
+$('discovery-form').onsubmit=e=>{e.preventDefault();const body={company_ids:[...selectedCompanies],follow_pages:$('follow-pages').checked,india_only:true,max_jobs_per_company:Number($('discovery-limit').value),job_offset:Number($('discovery-offset').value)};action($('discovery-form'),async()=>{if(!body.company_ids.length)throw new Error('Select at least one company.');const task=await send('/discovery/tasks','POST',body);$('discovery-result').replaceChildren(node('p',`Task ${task.id} queued. Open Background tasks to follow progress.`));notice('Discovery queued. You can close the browser; the worker will continue.');document.dispatchEvent(new Event('tasks-changed'));});};
 $('audit').onclick=()=>action($('discovery-form'),async()=>{if(!selectedCompanies.size)throw new Error('Select at least one company.');notice('Checking official career sources…');const result=await send('/discovery/source-audits','POST',{company_ids:[...selectedCompanies]});const report=jsonDetails('Career source audit',result);report.open=true;$('discovery-result').replaceChildren(report);notice('Source check finished.');});
 async function loadResumes(){resumes=await api('/resumes');$('resume-count').textContent=`${resumes.length} versions`;$('resume-list').replaceChildren(...resumes.map(r=>{const card=node('div',undefined,'card');const remove=node('button','Delete active résumé and scan for replacement','secondary');
     remove.onclick=()=>action(remove,async()=>{
       if(!confirm('Remove this résumé from active use and scan for the newest remaining PDF? Original files and application history are kept.'))return;
       const result=await api('/resumes/'+encodeURIComponent(r.id),{method:'DELETE'});
-      await loadResumes();if(selected)await refreshJob(selected);
+      await loadResumes();await showMasterDraft();if(selected)await refreshJob(selected);
       notice(result.active_id?'Replacement résumé selected.':'No replacement found. Upload a PDF or scan again.');
     });card.append(remove,node('strong',r.filename),node('p',`Version ${r.id.slice(0,12)}`,'muted'));return card;}));if(!resumes.length)$('resume-list').append(node('p','No résumés imported yet. Upload a PDF or scan the folder.','empty'));}
-async function importResume(file){const body=new FormData();if(file)body.append('file',file);notice('Importing résumés…');const result=await api('/imports/resumes',{method:'POST',body});$('resume-results').replaceChildren(...result.results.map(r=>node('p',`${r.filename}: ${r.status}${r.message?' — '+r.message:''}`)));await loadResumes();notice('Import finished. Existing decisions have not changed.');}
+async function importResume(file){const body=new FormData();if(file)body.append('file',file);notice('Importing résumés…');const result=await api('/imports/resumes',{method:'POST',body});$('resume-results').replaceChildren(...result.results.map(r=>node('p',`${r.filename}: ${r.status}${r.message?' — '+r.message:''}`)));await loadResumes();await showMasterDraft();notice('Import finished. Existing decisions have not changed.');}
 $('resume-form').onsubmit=e=>{e.preventDefault();const file=$('resume-file').files[0];action($('resume-form'),async()=>{if(!file)throw new Error('Choose a PDF.');if(file.size>10*1024*1024)throw new Error('The PDF exceeds 10 MB.');await importResume(file);$('resume-file').value='';});};
 $('rescan').onclick=()=>action($('resume-form'),()=>importResume());
 async function loadDiagnostics(){
   const report=await api('/discovery/diagnostics'), f=report.funnel;
-  const summary=`${f.stored_jobs} stored / ${f.india_visible} visible India jobs / ${f.india_target_visible} matching target roles. ${f.legacy_rejected_with_discovery_exclusion} Rejected records have discovery-exclusion evidence; these are not confirmed employer outcomes.`;
+  const summary=`${f.active_matches} open India matches · ${f.unavailable} unavailable or changed · ${f.legacy_rejected_with_discovery_exclusion} historical rule exclusions · ${f.stored_jobs} records overall.`;
   if($('discovery-funnel'))$('discovery-funnel').textContent=summary+' Counts are before other filters.';
   const panel=$('source-diagnostics');panel.replaceChildren(node('p',summary));
   const filter=node('select');filter.append(option('','All source results'));Object.entries(report.source_summary).forEach(([key,count])=>filter.append(option(key,`${key} (${count})`)));

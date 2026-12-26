@@ -1,3 +1,20 @@
+function showSubmissionAlerts(attempts) {
+  let box=$('submission-alerts');
+  if(!box) {
+    box=node('section'); box.id='submission-alerts'; box.setAttribute('aria-live','polite');
+    $('notice').after(box);
+  }
+  for(const record of attempts.filter(item=>item.state==='confirmed')) {
+    const key='confirmed-application:'+record.job_id+':'+record.updated_at;
+    if(localStorage.getItem(key) || [...box.children].some(item=>item.dataset.key===key)) continue;
+    const line=node('div',undefined,'card'); line.dataset.key=key;
+    line.append(node('strong','Application confirmed: '+record.role),node('p',record.message));
+    const dismiss=node('button','Dismiss');
+    dismiss.onclick=()=>{localStorage.setItem(key,'seen');line.remove();};
+    line.append(dismiss); box.append(line);
+  }
+}
+
 let questionSignature = '';
 let dispatchLoading = false;
 
@@ -71,6 +88,7 @@ async function loadDispatch() {
     }
     const alert = $('question-alert'); alert.hidden = !questions.pending.length;
     alert.textContent = questions.pending.length + ' application question(s) need your answer — open inbox';
+    showSubmissionAlerts(state.attempts);
     const schedule = state.schedule;
     box.replaceChildren(node('h2', 'Automatic applications'),
       node('p', state.enabled ? 'Sending enabled for eligible, approved jobs.' : 'Sending paused.'),

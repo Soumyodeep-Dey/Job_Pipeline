@@ -19,6 +19,7 @@ from app.models import (ApplicantProfile, ApplicantProfileHistory, JobRequiremen
     EligibilityAssessment, Job, JobEvidence, Resume, ApplicationPreparation)
 from app.discovery.matching import contains, target_role_matches
 from app.discovery.location import INDIA_LOCATIONS
+from app.discovery.vacancies import unavailable
 from app.discovery.service import get_profile
 from app.resumes import master_resume_id, resume_contains, skills_list, assess
 
@@ -169,55 +170,22 @@ def answers(db):
 @router.get('/applicant-profile/answers')
 def reusable_answers(db:DB): return answers(db)
 
-VOCABULARY=['Python','Java','JavaScript','TypeScript','SQL','PostgreSQL','MongoDB','Docker','Linux','React','Next.js',
-    'Node.js','Express.js','FastAPI','REST APIs','RAG','LangChain','MCP','Kafka','Spark','Airflow','AWS','Azure','GCP',
-    'Snowflake','Databricks','ETL','dbt','Kubernetes','Redis','TensorFlow','PyTorch','LLMs','SIP','Twilio','Amazon Connect']
-PREFERRED=re.compile(r'preferred|nice.to.have|bonus|a plus|good.to.have|desirable',re.I)
-HEAD_REQUIRED=re.compile(r'^(?:required skills|mandatory skills|requirements|qualifications|what you bring(?: to the role)?|must.have|essential skills)\s*:?',re.I)
-NEGATED=re.compile(r'not required|no .{0,30} required|optional|not mandatory',re.I)
+def extract_requirements(job, description):
+    from app.discovery.requirements import suggest
+    data = Requirements(required_skills=skills_list(job.required_skills)).model_dump(mode='json')
+    return suggest(job, description, data)
 
-def extract_requirements(job,description):
-    data=Requirements(required_skills=skills_list(job.required_skills)).model_dump(mode='json')
-    evidence=[]; section=None
-    location=job.location or ''
-    if any(contains(location,x) for x in INDIA_LOCATIONS): data['india_eligible']=True
-    city=next((x for x in INDIA_LOCATIONS if x!='India' and contains(location,x)),None)
-    data['city']=city
-    for raw in (description or '').splitlines():
-        line=raw.strip(' \t-•')
-        if not line: continue
-        if re.match(r'^(responsibilities|benefits|about us|what you.ll do)\b',line,re.I): section=None
-        preferred=bool(PREFERRED.search(line))
-        if preferred and re.match(r'^(preferred|nice.to.have|bonus|good.to.have)',line,re.I): section='preferred'
-        elif HEAD_REQUIRED.match(line): section='required'
-        category='preferred' if preferred or section=='preferred' else 'required' if section=='required' or re.search(r'\bmust|required|mandatory\b',line,re.I) else None
-        if NEGATED.search(line):
-            if category: data['unresolved_requirements'].append(line[:500])
-            continue
-        recognized=False
-        if category:
-            found=[s for s in VOCABULARY if resume_contains(line,s.casefold())]
-            if found:
-                data[category+'_skills'].extend(found); recognized=True
-                evidence.append({'field':category+'_skills','quote':line[:1000]})
-        if category=='required':
-            years=re.search(r'\b(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+)?\s*\+?\s*(?:years?|yrs?)\b.{0,35}\bexperience\b',line,re.I)
-            if years and float(years.group(1))<=60:
-                data['minimum_experience_years']=max(data['minimum_experience_years'] or 0,float(years.group(1)))
-                evidence.append({'field':'minimum_experience_years','quote':line[:1000]}); recognized=True
-            if not recognized and not HEAD_REQUIRED.fullmatch(line): data['unresolved_requirements'].append(line[:500])
-        # Outside a required section these are only suggestions and still require review.
-        if not preferred and re.search(r'(?:no|without) (?:visa )?sponsorship|cannot (?:provide|offer) sponsorship',line,re.I):
-            data['no_sponsorship']=True; evidence.append({'field':'no_sponsorship','quote':line[:1000]})
-    modes=[]
-    if re.search(r'\bhybrid\b',location,re.I): modes.append('hybrid')
-    if re.search(r'\bremote\b',location,re.I): modes.append('remote')
-    if re.search(r'\bon[ -]?site\b',location,re.I): modes.append('on_site')
-    if len(modes)==1: data['work_mode']=modes[0]
-    elif len(modes)>1: data['unresolved_requirements'].append('Multiple work arrangements in location; confirm the actual requirement')
-    for key in ['required_skills','preferred_skills']: data[key]=skills_list(','.join(data[key]))
-    data['unresolved_requirements']=list(dict.fromkeys(data['unresolved_requirements']))[:40]
-    return {'data':data,'evidence':evidence,'note':'Suggestions only. Review the live posting; extraction does not certify requirements or eligibility.'}
+
+def suggested_matches(db, job, ev):
+    description = (ev.explanation.get('requirements_text') or ev.description) if ev else ''
+    suggested = extract_requirements(job, description)
+    active_id = master_resume_id(db)
+    resume = db.get(Resume, active_id) if active_id else None
+    required = suggested['data']['required_skills']
+    matched = [s for s in required if resume and resume_contains(resume.text, s)]
+    suggested['preview'] = {'matched': matched, 'missing': [s for s in required if s not in matched],
+                            'percent': round(100 * len(matched) / len(required), 1) if required and resume else None}
+    return suggested
 
 @router.get('/jobs/{job_id}/requirements')
 def read_requirements(job_id:str,db:DB):
@@ -226,7 +194,7 @@ def read_requirements(job_id:str,db:DB):
     return {'source_hash':current_hash,'version':record.version if record else 0,
         'review_current':bool(record and record.source_hash==current_hash),
         'reviewed':record.data if record else None,
-        'suggested':extract_requirements(job,ev.description if ev else ''),
+        'suggested':suggested_matches(db,job,ev),
         'description':ev.description if ev else '', 'source_url':job.source_url,
         'reviewed_at':record.reviewed_at if record else None,
         'history':record.history if record else []}
@@ -265,6 +233,8 @@ def eligibility(db,job):
     checks=[]
     def add(key,state,message,evidence=None): checks.append({'key':key,'state':state,'message':message,'evidence':evidence})
     current_hash=source_hash(db,job)
+    if unavailable(db.get(JobEvidence,job.job_id)):
+        add('vacancy','fail','The original vacancy is unavailable or has changed. Refresh the employer board.')
     reviewed=bool(review and review.source_hash==current_hash)
     add('profile','pass' if profile else 'unknown','Confirmed applicant profile available' if profile else 'Save and confirm your applicant profile')
     add('requirements','pass' if reviewed else 'unknown','Requirements reviewed against current job' if reviewed else 'Review current job requirements before relying on eligibility')

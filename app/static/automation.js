@@ -61,11 +61,22 @@
     refreshing = true;
     try {
       const [health,tasks,schedules,notifications] = await Promise.all([
-        api('/worker/health'),api('/discovery/tasks'),allPages('/discovery/schedules'),api('/notifications')]);
+        api('/worker/health'),api('/discovery/tasks?limit=100'),allPages('/discovery/schedules'),api('/notifications')]);
       $('worker-status').textContent = `Worker: ${health.status} · ${health.tasks.queued || 0} queued · ${health.tasks.running || 0} running`;
+      const queued=health.tasks.queued||0, running=health.tasks.running||0;
+      const queueInfo=$('refresh-boards-info');
+      if(queued || running) {
+        queueInfo.dataset.tracking='true';
+        queueInfo.textContent='Discovery in progress · '+queued+' batches queued · '+running+' running. Results update as batches finish.';
+      } else if(queueInfo.dataset.tracking) {
+        queueInfo.textContent='Queue finished. Check Companies & discovery for partial scans and source errors.';
+        delete queueInfo.dataset.tracking;
+      }
       if(taskSignature !== JSON.stringify([tasks,companies.length])) {
         taskSignature = JSON.stringify([tasks,companies.length]);
-        $('task-list').replaceChildren(...tasks.map(taskCard));
+        const priority = t => t.status==='running'?0:t.status==='queued'?2:1;
+        const visible = [...tasks].sort((a,b)=>priority(a)-priority(b)).slice(0,20);
+        $('task-list').replaceChildren(...visible.map(taskCard));
         if(!tasks.length) $('task-list').append(node('p','No tasks yet. Queue discovery from Companies & discovery.','empty'));
       }
       if(scheduleSignature !== JSON.stringify([schedules,companies.length])) {
@@ -86,7 +97,7 @@
       }
       const newlyFinished = tasks.filter(t => ['completed','partial','failed'].includes(t.status) && !terminal.has(t.id));
       tasks.filter(t => ['completed','partial','failed'].includes(t.status)).forEach(t => terminal.add(t.id));
-      if(newlyFinished.length) { await loadJobs(); await loadRuns(); }
+      if(newlyFinished.length) { await loadJobs(); await loadRuns(); await loadDiagnostics(); }
     } catch(error) {
       $('worker-status').textContent = 'Worker status unavailable: ' + error.message;
     } finally { refreshing = false; }
@@ -95,7 +106,7 @@
   $('schedule-form').onsubmit = event => {
     event.preventDefault();
     const payload = {name:$('schedule-name').value, interval_minutes:Number($('schedule-interval').value),
-      enabled:false, discovery:{company_ids:[...selectedCompanies], max_jobs_per_company:Number($('discovery-limit').value), job_offset:Number($('discovery-offset').value)}};
+      enabled:false, discovery:{company_ids:[...selectedCompanies], india_only:true, follow_pages:$('follow-pages').checked, max_jobs_per_company:Number($('discovery-limit').value), job_offset:Number($('discovery-offset').value)}};
     action($('schedule-form'), async () => {
       if(!payload.discovery.company_ids.length) throw new Error('Select companies in Companies & discovery first.');
       await send('/discovery/schedules','POST',payload);

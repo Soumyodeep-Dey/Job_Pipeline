@@ -13,12 +13,20 @@ function valueControl(type,value) {
     opts.forEach(([v,t])=>el.append(option(v,t))); el.value=value==null?'':String(value);return el;
   }
   if(type==='list') {const el=node('textarea');el.rows=3;el.value=(value||[]).join('\n');return el;}
-  if(type==='modes') {const el=node('select');el.multiple=true;[['remote','Remote'],['hybrid','Hybrid'],['on_site','On site']].forEach(([v,t])=>{const o=option(v,t);o.selected=(value||[]).includes(v);el.append(o);});return el;}
+  if(type==='modes') {
+    const group=node('fieldset'); group.className='work-modes';
+    group.append(node('legend','Accepted work arrangements'));
+    for(const [key,title] of [['remote','Remote'],['hybrid','Hybrid'],['on_site','On site']]) {
+      const [label,box]=checkField(title,(value||[]).includes(key));
+      box.value=key; group.append(label);
+    }
+    return group;
+  }
   const el=inputField(type,value??'');if(type==='number'){el.min='0';el.step='any';}return el;
 }
 function valueFrom(el,type) {
   if(type==='list')return el.value.split('\n').map(v=>v.trim()).filter(Boolean);
-  if(type==='modes')return [...el.selectedOptions].map(o=>o.value);
+  if(type==='modes')return [...el.querySelectorAll('input:checked')].map(o=>o.value);
   if(el.value.trim()==='')return null;
   if(type==='bool' || type==='sponsorship')return el.value==='true';
   if(type==='number')return Number(el.value);
@@ -27,7 +35,8 @@ function valueFrom(el,type) {
 async function loadApplicantProfile() {
   const saved=await api('/applicant-profile'), form=node('form',undefined,'card'), fields={};
   form.append(node('p',saved.version?`Confirmed version ${saved.version} · ${saved.confirmed_at}`:'No confirmed applicant profile yet.'));
-  for(const [key,label,type] of profileFields) {const el=valueControl(type,saved.data[key]); fields[key]=el;form.append(labelled(label,el));}
+  for(const [key,label,type] of profileFields) {const el=valueControl(type,saved.data[key]); fields[key]=el;if(key==='expected_ctc_lpa') {el.max='1000'; el.placeholder='5 for 5 lakh per year';}
+    form.append(type==='modes'?el:labelled(label,el));}
   const [label,confirmed]=checkField('I confirm the entered answers are accurate; blank fields remain unknown');confirmed.required=true;
   form.append(label,node('button','Save confirmed profile'));
   form.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(profileFields.map(([key,_,type])=>[key,valueFrom(fields[key],type)]));
@@ -51,6 +60,12 @@ async function renderEligibility(job,panel,version) {
   if(['Applied','Interview','Offer','Withdrawn'].includes(job.status)) {section.append(node('p','Submitted requirements are frozen. This view compares current facts; the original submission snapshot remains unchanged.'));panel.append(section);return;}
   const data=requirements.review_current?requirements.reviewed:requirements.suggested.data;
   section.append(node('h3','Confirm the actual job requirements'),node('p',requirements.review_current?`Reviewed version ${requirements.version}`:'Suggestions need review against the live posting. Do not remove unresolved conditions unless you have resolved them.'));
+  const preview=requirements.suggested.preview;
+  if(!requirements.review_current && preview) {
+    section.append(node('p',preview.percent==null?'No reliable skill percentage yet. Confirm required skills below.':
+      'Estimated master coverage '+preview.percent+'% · Matched: '+(preview.matched.join(', ')||'none')+' · Missing: '+(preview.missing.join(', ')||'none')));
+    section.append(node('p','Only confirmed requirements count toward the reviewed eligibility decision.','muted'));
+  }
   section.append(jsonDetails('Extraction source evidence',requirements.suggested.evidence));
   const specs=[['required_skills','Mandatory skills — one per line','list'],['preferred_skills','Preferred skills — one per line','list'],
     ['minimum_experience_years','Minimum relevant experience in years','number'],['india_eligible','Posting accepts India-based applicants','bool'],

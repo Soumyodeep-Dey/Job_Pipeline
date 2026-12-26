@@ -16,8 +16,11 @@ TECHNICAL_TITLE = re.compile(r"\b(software|sde|frontend|front.end|backend|back.e
 SENIORITY = {"senior", "staff", "principal", "lead", "manager", "director", "architect"}
 
 TARGET_ROLE_ALIASES = {
-    "ai engineer": ["ai engineer", "artificial intelligence engineer", "ai agent engineer", "generative ai engineer", "genai engineer", "llm engineer"],
-    "data engineer": ["data engineer", "data engineering", "etl developer", "etl engineer"],
+    "ai engineer": ["ai engineer", "artificial intelligence engineer", "ai agent engineer", "generative ai engineer", "genai engineer", "llm engineer", "machine learning engineer", "ml engineer", "ai/ml engineer", "ai developer", "generative ai developer", "ai security engineer"],
+    "data engineer": ["data engineer", "data engineering", "etl developer", "etl engineer", "analytics engineer", "data platform engineer", "big data developer"],
+    "software engineer": ["software engineer", "software developer", "software engineering intern", "swe intern", "graduate software engineer", "sde intern"],
+    "full stack engineer": ["full stack engineer", "full-stack engineer", "fullstack engineer", "full stack developer"],
+    "security analyst": ["security analyst", "soc analyst", "cybersecurity analyst", "cyber security analyst", "security operations analyst", "information security analyst", "security operations center analyst", "cybersecurity intern", "cyber security intern"],
 }
 
 
@@ -85,6 +88,9 @@ def evaluate(posting, company, candidate, configs, weights):
                 not any(contains(s, known) for known in candidate.demonstrated_skills)]
     experience, experience_evidence = experience_fit(title, description, candidate.max_experience_years)
     locations = [loc for loc in candidate.locations if contains(posting["location"], loc)]
+    from app.discovery.location import INDIA_LOCATIONS
+    if not locations and any(s.casefold() == "india" for s in candidate.locations):
+        locations = [s for s in INDIA_LOCATIONS if contains(posting["location"], s)]
     remote_only = posting["location"].strip().casefold() in ("", "remote", "remote worldwide", "worldwide")
     location = "match" if locations else "unknown" if remote_only else "mismatch"
     # Extract mentions only; a keyword occurrence does not establish a required skill.
@@ -110,8 +116,9 @@ def evaluate(posting, company, candidate, configs, weights):
     flags = ["Verify work authorization and the live description before applying"]
     # Discovery recall is separate from approval. Keep plausible technical India
     # openings visible when exact role wording or the workbook profile is missing.
-    fallback = bool(TECHNICAL_TITLE.search(title) and location == "match" and
-                    (not company.keyword_profiles or len(strong) >= 2))
+    target_matches = target_role_matches(title, candidate.target_roles)
+    fallback = bool(location == "match" and (target_matches or
+                    (TECHNICAL_TITLE.search(title) and (not company.keyword_profiles or len(strong) >= 2))))
     if not title_matches and fallback:
         flags.append("Role title did not match workbook phrases; technical candidate retained for manual review")
     if not company.keyword_profiles:
@@ -125,7 +132,6 @@ def evaluate(posting, company, candidate, configs, weights):
     if hits:
         flags.append("Workbook exclusion terms matched; inspect context")
     disposition = "review_required"
-    target_matches = target_role_matches(title, candidate.target_roles)
     if candidate.target_roles and not target_matches:
         flags.append("Job title is outside the selected target designations")
         disposition = "irrelevant"

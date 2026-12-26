@@ -1,11 +1,12 @@
 from datetime import date, datetime, timezone
-from hashlib import sha256
+from app.discovery.vacancies import listed, posting_key, reconcile_board
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.discovery.matching import evaluate, workbook_weights
+from app.discovery.location import INDIA_LOCATIONS
+from app.discovery.matching import contains, evaluate, target_role_matches, workbook_weights
 from app.discovery.schemas import CandidateProfile
 from app.discovery.sources import Fetcher, SourceError, fetch_jobs, resolve_board
 from app.importer import duplicate_job, build_job
@@ -50,22 +51,63 @@ def run_discovery(db, request, run_id=None):
                 raise SourceError("No supported board resolved from the company's official career pages")
             result.update(provider=board.provider, board_url=board.url, career_page=career_page)
             batch_limit = min(request.max_jobs_per_company, 10) if board.provider == "smartrecruiters" else request.max_jobs_per_company
+            # Greenhouse and Ashby return the entire board in one HTTP response.
+            whole_feed = board.provider.startswith("greenhouse") or board.provider == "ashby"
+            if whole_feed and request.follow_pages and not request.job_offset:
+                batch_limit *= 4
             jobs, errors, truncated = fetch_jobs(board, fetcher, batch_limit, request.job_offset)
-            result.update(fetched=len(jobs), errors=errors, truncated=truncated)
-            consumed = len(jobs) + len(errors) if board.provider == "smartrecruiters" else batch_limit
+            # Larger boards can exceed the first scheduled page. Retain partial
+            # results, but never reconcile absences after a page failure.
+            pages = 1
+            if request.follow_pages and request.job_offset == 0 and not whole_feed:
+                while truncated and pages < 4 and not errors:
+                    next_offset = batch_limit * pages
+                    extra_fetcher = Fetcher()
+                    try:
+                        extra, failures, more = fetch_jobs(board, extra_fetcher, batch_limit, next_offset)
+                    except SourceError as exc:
+                        errors.append(str(exc))
+                        break
+                    finally:
+                        extra_fetcher.close()
+                    if not extra or {item["external_id"] for item in extra} & {item["external_id"] for item in jobs}:
+                        errors.append("Empty or overlapping continuation page. Check the board again.")
+                        break
+                    jobs.extend(extra)
+                    errors.extend(failures)
+                    truncated = more
+                    pages += 1
+            result.update(fetched=len(jobs), errors=errors, truncated=truncated, pages=pages)
+            consumed = len(jobs) + len(errors) if board.provider == "smartrecruiters" else batch_limit * pages
             result["next_offset"] = request.job_offset + consumed if truncated else None
+            timestamp = reconcile_board(db, company, board, jobs, result, run,
+                                        not errors and not truncated and request.job_offset == 0,
+                                        candidate, configs, weights)
             for posting in jobs:
+                # Limit automated intake to actual India locations. Keep the full
+                # board above for reconciliation, including roles that moved abroad.
+                if request.india_only:
+                    if not any(contains(posting["location"] or "", loc) for loc in INDIA_LOCATIONS):
+                        result["outside_india"] = result.get("outside_india", 0) + 1
+                        continue
+                    if candidate.target_roles and not target_role_matches(posting["title"], candidate.target_roles):
+                        result["irrelevant"] += 1
+                        continue
                 explanation = evaluate(posting, company, candidate, configs, weights)
                 if explanation["disposition"] == "irrelevant":
                     result["irrelevant"] += 1
                     continue
+                if request.india_only and explanation["disposition"] == "excluded":
+                    result["excluded"] += 1
+                    continue
                 # Stable across reruns and namespaced across companies and providers.
-                key = f"{company.id}:{board.provider}:{board.token}:{posting['external_id']}"
-                job_id = "discovered-" + sha256(key.encode()).hexdigest()[:40]
+                job_id = posting_key(company.id, board, posting["external_id"])
+                explanation["availability"] = listed(posting, timestamp)
+                explanation["requirements_text"] = posting.get("requirements_text", posting["description"])
                 payload = JobCreate(job_id=job_id, company=company.name, role=posting["title"],
                     location=posting["location"] or None, match_score=explanation["score"],
                     source_url=posting["url"], date_found=date.today(),
-                    required_skills=explicit_requirements(posting["description"]) if explanation["title_matches"] and explanation["disposition"] == "review_required" else None,
+                    required_skills=explicit_requirements(posting.get("requirements_text") or posting["description"]) if explanation["title_matches"] and explanation["disposition"] == "review_required" else None,
                     # Skill keyword mentions are exposed in evidence, not asserted as requirements.
                     status="Rejected" if explanation["disposition"] == "excluded" else "New",
                     human_approval=False)
