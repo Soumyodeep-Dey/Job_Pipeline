@@ -3,12 +3,21 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.engine import make_url
 
-from app.database import Base, DATABASE_URL, get_db
+# Set the application engine before importing modules that bind a session factory.
+test_url = os.environ.get("TEST_DATABASE_URL")
+if not test_url:
+    raise pytest.UsageError("Run test.ps1 or configure TEST_DATABASE_URL for a dedicated test server.")
+url = make_url(test_url)
+if url.drivername != "postgresql+psycopg" or url.database != "job_pipeline_test" or url.query:
+    raise pytest.UsageError("TEST_DATABASE_URL must target the PostgreSQL database job_pipeline_test.")
+os.environ["DATABASE_URL"] = test_url
+
+from app.database import Base, get_db
 from app.main import app
 from app.models import Company
 
@@ -18,35 +27,31 @@ def isolate_master_selection(monkeypatch):
     monkeypatch.delenv("MASTER_RESUME_ID", raising=False)
 
 
-@pytest.fixture(params=["sqlite", "postgres"] if os.getenv("TEST_POSTGRES") == "1" else ["sqlite"])
-def session_factory(request):
-    schema = None
-    if request.param == "postgres":
-        # Each test owns a fresh schema; public application tables are untouched.
-        base_engine = create_engine(DATABASE_URL)
-        schema = "test_" + uuid4().hex
-        with base_engine.begin() as connection:
+@pytest.fixture
+def pg_engine():
+    """Give every test its own PostgreSQL search path, including raw SQL and Alembic."""
+    schema = "test_" + uuid4().hex
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+    try:
+        with engine.begin() as connection:
             connection.execute(CreateSchema(schema))
-        engine = base_engine.execution_options(schema_translate_map={None: schema})
-    else:
-        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        try:
+            yield engine
+        finally:
+            with engine.begin() as connection:
+                connection.execute(DropSchema(schema, cascade=True))
+    finally:
+        engine.dispose()
 
-        @event.listens_for(engine, "connect")
-        def foreign_keys(connection, _):
-            connection.execute("PRAGMA foreign_keys=ON")
 
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False)
+@pytest.fixture
+def session_factory(pg_engine):
+    Base.metadata.create_all(pg_engine)
+    factory = sessionmaker(bind=pg_engine, expire_on_commit=False)
     with factory() as db:
         db.add(Company(name="Atlan", name_key="atlan", domains=["Data"], career_pages=[], keyword_profiles=[]))
         db.commit()
-    try:
-        yield factory
-    finally:
-        if schema:
-            with base_engine.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-        engine.dispose()
+    return factory
 
 
 @pytest.fixture

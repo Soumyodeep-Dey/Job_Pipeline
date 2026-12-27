@@ -116,8 +116,7 @@ For actual disaster recovery, use the Phase 2 restore guide only after stopping 
 docker compose ps
 docker compose logs --tail 80 api worker
 .\.venv\Scripts\python.exe scripts/smoke.py
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose stop
 ```
 

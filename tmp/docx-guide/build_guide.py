@@ -50,7 +50,7 @@ LinkedIn, Naukri, Foundit, Cutshort, Y Combinator and Wellfound must each have v
 Known duplicate to preserve: Observe.AI AI Agent Engineer, Hyderabad, source https://www.observe.ai/position?gh_jid=5432596008 was submitted on 4 October 2026 and has a confirmed receipt. Verify the tracker before taking action; do not reapply.
 
 IMPLEMENTATION REQUIREMENTS WHEN CODING
-Keep Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic and Docker Compose. Use the existing worker, queue and schedules unless a demonstrated requirement justifies another service. Preserve the 12 tracker business fields, /health, authentication, duplicate protection and data. Maintain a cumulative README plus individual phase guides with what changed, why, alternatives, exact PowerShell commands and verified limitations. Add meaningful tests for new behaviour, run relevant SQLite and PostgreSQL checks, verify Docker Compose, and perform a smoke test. Do not expose secrets in logs or output. Do not replace the project with mock data or broad rewrites.
+Keep Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic and Docker Compose. Use the existing worker, queue and schedules unless a demonstrated requirement justifies another service. Preserve the 12 tracker business fields, /health, authentication, duplicate protection and data. Maintain a cumulative README plus individual phase guides with what changed, why, alternatives, exact PowerShell commands and verified limitations. Add meaningful tests for new behaviour, run relevant isolated PostgreSQL checks, verify Docker Compose, and perform a smoke test. Do not expose secrets in logs or output. Do not replace the project with mock data or broad rewrites.
 For a fresh rebuild, implement and test the foundation first, followed by discovery, resume assessment, dashboard, background tasks, preparation and tracking, deployment protection, then role controls and assisted submissions. Add persistent per-job resume approval and tested platform adapters before enabling unattended submissions. Proposed work is not completed work.
 
 OUTPUT FOR EACH RUN
@@ -224,7 +224,7 @@ p('Keep source fetching, matching and resume assessment in services called by th
 h('Add the approval and submission boundary')
 p('The next implementation needs a per-job resume proposal, a link to its master, a final artifact hash, explicit approval and a submission attempt record. Keep the master as the factual source; store tailored artifacts separately rather than replacing the master or combining unrelated resumes. A proposed state sequence is Draft, Awaiting approval, Approved version, Submitting, Confirmed or Needs action. These are future workflow states, not replacements for the existing tracker statuses.')
 h('Test before expanding scope')
-p('Verify Excel mappings, duplicate rejection, India and role gates, unknown scores, the 80 percent boundary, preservation of skills when roles change, and pause behaviour. For future submission adapters, test that unapproved or modified artifacts cannot be sent, uncertain outcomes do not trigger blind retries, and a verified receipt freezes the exact submitted version. Use SQLite for fast checks and isolated PostgreSQL schemas for database-specific behaviour.')
+p('Verify Excel mappings, duplicate rejection, India and role gates, unknown scores, the 80 percent boundary, preservation of skills when roles change, and pause behaviour. For future submission adapters, test that unapproved or modified artifacts cannot be sent, uncertain outcomes do not trigger blind retries, and a verified receipt freezes the exact submitted version. Use a dedicated PostgreSQL test server and a fresh schema per test.')
 
 page('Run the project and troubleshoot')
 h('PowerShell startup commands')
@@ -234,7 +234,7 @@ for s in commands:
     for r in x.runs: r.font.name='Consolas'; r.font.size=Pt(9)
 p('These commands assume the existing workspace, virtual environment and Docker Desktop. Sign in with the private .env credentials. Keep .env, resumes, workbooks and receipts out of public version control. Follow the phase guides for initial setup and backups.')
 h('Tests after implementation changes')
-for s in [r'.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider','docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider']:
+for s in [r'.\test.ps1']:
     x=p(s)
     for r in x.runs: r.font.name='Consolas'; r.font.size=Pt(9)
 h('Common problems and the next check')

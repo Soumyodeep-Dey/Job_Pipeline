@@ -29,8 +29,7 @@ Start-Process 'http://localhost:8000/'
 **Tests**
 
 ```powershell
-docker compose run --build --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
-docker compose run --build --no-deps --rm sender python -m pytest tests/test_dispatch.py -q -p no:cacheprovider
+.\test.ps1
 ```
 
 Browser tests intercept network requests and use synthetic data. The automated adapters have not been verified by sending real applications across every supported provider.

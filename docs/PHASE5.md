@@ -158,7 +158,7 @@ This returns HTTP 409 if already running or finished. All task/schedule payloads
 
 ```powershell
 docker compose logs --tail 100 worker api
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose stop worker
 docker compose start worker
 docker compose down
@@ -166,7 +166,7 @@ docker compose down
 
 `GET /worker/health` returns `healthy` when the persisted heartbeat is less than 45 seconds old, otherwise `offline`, together with task counts. It is an informational JSON endpoint; `/health` remains the API/database health check. Compose checks the worker's heartbeat file. A heartbeat indicates process/database liveness, not that an external source is responding successfully.
 
-Graceful worker shutdown waits for the current bounded discovery attempt (Compose allows ten minutes). A forced kill triggers recovery on the next start. If your computer sleeps, shuts down, or Docker stops, discovery cannot run until it resumes. Production worker locking requires PostgreSQL; SQLite is used only for isolated tests. The current design intentionally supports one worker, not horizontal worker scaling or high-volume crawling.
+Graceful worker shutdown waits for the current bounded discovery attempt (Compose allows ten minutes). A forced kill triggers recovery on the next start. If your computer sleeps, shuts down, or Docker stops, discovery cannot run until it resumes. Production worker locking requires PostgreSQL; tests use a separate PostgreSQL server. The current design intentionally supports one worker, not horizontal worker scaling or high-volume crawling.
 
 ## Verification and next steps
 

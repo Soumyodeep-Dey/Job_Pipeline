@@ -150,8 +150,6 @@ def test_completed_run_recovered_without_replaying(client, session_factory):
 def test_postgres_claim_skips_row_locked_by_other_session(client, session_factory):
     first, second = queue(client), queue(client)
     with session_factory() as lock_db, session_factory() as claim_db:
-        if lock_db.bind.dialect.name != 'postgresql':
-            pytest.skip('Row-level concurrency is checked on PostgreSQL')
         lock_db.scalar(select(BackgroundTask).where(BackgroundTask.id == first).with_for_update())
         assert background.claim(claim_db) == second
         lock_db.rollback()

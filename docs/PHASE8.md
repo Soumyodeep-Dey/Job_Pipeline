@@ -45,7 +45,7 @@ Set-Location 'D:\OFFICIAL WORK\PROJECTS\Somnath Da\Job_Pipeline'
 .\.venv\Scripts\python.exe scripts/backup.py create
 docker compose config --quiet
 docker compose build api worker
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose up -d --wait
 .\.venv\Scripts\python.exe scripts/smoke.py
 Start-Process 'http://localhost:8000/'

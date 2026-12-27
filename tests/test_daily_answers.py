@@ -194,8 +194,6 @@ def test_concurrent_senders_share_five_slots(ready):
     from threading import Barrier
     from app.dispatch_policy import reserve_slot
     with ready() as db:
-        if db.bind.dialect.name != "postgresql":
-            pytest.skip("Row locks require PostgreSQL")
         history(db, 4, AT)
         for identifier in ["candidate-one", "candidate-two"]:
             db.add(Job(job_id=identifier, company_id=1, role="Data Engineer", status="New",

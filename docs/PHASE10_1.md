@@ -72,8 +72,7 @@ docker compose up -d db
 .\.venv\Scripts\python.exe scripts/backup.py create
 docker compose config --quiet
 docker compose build api worker sender
-docker compose run --rm --no-deps -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
-docker compose run --rm --no-deps sender python -m pytest tests/test_dispatch.py tests/test_daily_answers.py -q -p no:cacheprovider
+.\test.ps1
 docker compose up -d --wait
 .\.venv\Scripts\python.exe scripts/smoke.py
 Start-Process 'http://localhost:8000/'

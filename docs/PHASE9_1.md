@@ -27,7 +27,7 @@ GET /discovery/diagnostics requires existing owner authentication. It returns th
 ```powershell
 Set-Location 'D:\OFFICIAL WORK\PROJECTS\Somnath Da\Job_Pipeline'
 docker compose config --quiet
-docker compose run --build --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose up --build -d --wait
 .\.venv\Scripts\python.exe scripts/smoke.py
 ```

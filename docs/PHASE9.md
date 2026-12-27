@@ -57,7 +57,7 @@ Profile and requirement updates require explicit confirmation and expected versi
 Set-Location 'D:\OFFICIAL WORK\PROJECTS\Somnath Da\Job_Pipeline'
 .\.venv\Scripts\python.exe scripts/backup.py create
 docker compose config --quiet
-docker compose run --build --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose up --build -d --wait
 docker compose ps
 Invoke-RestMethod 'http://localhost:8000/health'

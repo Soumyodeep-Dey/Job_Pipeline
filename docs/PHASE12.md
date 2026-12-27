@@ -76,11 +76,8 @@ Run these commands from the computer hosting Docker Desktop. The tests create is
 Set-Location -LiteralPath 'D:\PROJECTS\Somnath Da\Job_Pipeline'
 docker compose images
 docker compose config --quiet
-docker compose up -d --wait db
+.\test.ps1
 docker compose build api sender
-docker compose run --rm --no-deps -e TEST_POSTGRES=1 sender python -m pytest -q -p no:cacheprovider tests/test_phase12.py
-# Full regression suite with the two Excel workbooks mounted read-only
-docker compose run --rm --no-deps -v "${PWD}/data:/code/data:ro" -e TEST_POSTGRES=1 sender python -m pytest -q -p no:cacheprovider -rs
 docker compose up -d --wait
 docker compose ps
 Invoke-RestMethod -Uri 'http://localhost:8000/health'

@@ -122,10 +122,19 @@ The main stack is Python, FastAPI, PostgreSQL, SQLAlchemy and Docker Compose. Su
 
 ## Tests, logs and shutdown
 
-Run the test suite with SQLite and isolated PostgreSQL test schemas:
+Run these PowerShell commands from the repository root with Docker Desktop running. The test script builds the browser-capable image and starts a separate PostgreSQL 16 server with temporary storage on an internal network. It publishes no ports and mounts the Excel data read-only. Each database test gets a fresh schema, including the Alembic migration test. The script removes the test stack even when pytest fails.
 
 ```powershell
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
+# Or run a single test file
+.\test.ps1 tests/test_migrations.py
+```
+
+The test runner supplies TEST_DATABASE_URL for job_pipeline_test. Direct pytest runs require that dedicated database and will fail without explicit configuration. Never point tests at the live database. Older phase verification counts describe the former dual-engine suite.
+
+Use these separate commands only to view logs and stop the live stack.
+
+```powershell
 docker compose logs --tail 100 api db
 docker compose down
 ```

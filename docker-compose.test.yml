@@ -1,0 +1,31 @@
+name: job_pipeline_tests
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: job_pipeline_test
+      POSTGRES_USER: pipeline_test
+      POSTGRES_PASSWORD: disposable_test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pipeline_test -d job_pipeline_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  tests:
+    image: job_pipeline_tests-tests:latest
+    build:
+      context: .
+      target: sender
+    environment:
+      TEST_DATABASE_URL: postgresql+psycopg://pipeline_test:disposable_test_only@test-db/job_pipeline_test
+    depends_on:
+      test-db:
+        condition: service_healthy
+    volumes:
+      - ./data:/code/data:ro
+    command: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short", "-rs"]
+networks:
+  default:
+    internal: true

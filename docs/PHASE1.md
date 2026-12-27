@@ -161,21 +161,13 @@ Company and location filters are case-insensitive literal substring matches. Com
 
 ## Run tests
 
-With Docker running (no local Python required):
+With Docker running, use the separate PostgreSQL test stack from the repository root.
 
 ```powershell
-docker compose run --rm --no-deps api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 ```
 
-Tests use isolated in-memory SQLite databases, with foreign keys enabled. They do not modify the running PostgreSQL database. They cover actual workbook layouts and counts, import idempotency, row errors, hyperlinks, duplicates, filters, approval checks and database constraints. Source-workbook integration tests skip when the original files are absent.
-
-To also run the same database/API tests against PostgreSQL:
-
-```powershell
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
-```
-
-This creates and removes randomly named `test_...` schemas in the configured PostgreSQL database. The application's public tables are untouched. The database user needs permission to create schemas (the Compose development user has it).
+Each test gets an isolated PostgreSQL schema. The script removes the temporary test stack after the run. Workbook integration tests require both original Excel files in data/.
 
 For local Python development, install Python 3.12 and use:
 
@@ -183,7 +175,6 @@ For local Python development, install Python 3.12 and use:
 Set-Location 'D:\OFFICIAL WORK\PROJECTS\Somnath Da\Job_Pipeline'
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest -q
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up -d db --wait
 # Stop the container API if it already occupies port 8000.

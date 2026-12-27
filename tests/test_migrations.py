@@ -2,13 +2,12 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import inspect, text
 
 
-def test_migrate_fresh_and_adopt_phase1(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'migration.db'}")
+def test_migrate_fresh_and_adopt_phase1(pg_engine):
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
-    with engine.begin() as connection:
+    with pg_engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "0001")
         connection.execute(text("INSERT INTO companies (id, name, name_key, domains, career_pages, keyword_profiles) VALUES (1, 'Existing', 'existing', '[]', '[]', '[]')"))
@@ -24,4 +23,3 @@ def test_migrate_fresh_and_adopt_phase1(tmp_path):
         assert {"discovery_runs", "job_evidence", "matching_profiles"}.issubset(inspect(connection).get_table_names())
         assert len(inspect(connection).get_columns("jobs")) == 14
         assert "application_preparations" in inspect(connection).get_table_names()
-    engine.dispose()

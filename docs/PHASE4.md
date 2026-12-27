@@ -93,7 +93,7 @@ No button submits applications. This remains a local single-user app without aut
 ## Verification
 
 ```powershell
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose logs --tail 50 api
 ```
 

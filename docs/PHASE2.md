@@ -159,8 +159,7 @@ Check `status`, `errors`, and `truncated`, not just HTTP status. A POST returns 
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest -q
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 ```
 
 Network tests use fixture responses, so results do not depend on live listings. Tests cover all three provider formats, pagination, HTML embeds, bounded retries, robots restrictions, private-host rejection, title/skill/experience/location gates, approval preservation, run history, and migration preservation. PostgreSQL tests use isolated schemas and leave the application's public tables alone.

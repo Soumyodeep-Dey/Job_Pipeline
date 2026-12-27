@@ -48,7 +48,7 @@ The application never visits an employer form or sends a message in this flow. A
 | `app/static/applications.js` | Preparation forms and application list | Plain JavaScript fits the current dashboard; React/Vue could help with a larger interface but add a build system |
 | Local text template | Optional draft assistance | Deterministic, no API key or external disclosure; an LLM is a later option with claim validation and evaluation |
 | Date-based dashboard query | Show pending follow-ups due today or earlier | Simple and durable; email, push notifications or n8n would need separate delivery configuration and authorization |
-| pytest | Approval boundaries, snapshots, validation and database integration | Exercises actual endpoints against SQLite and isolated PostgreSQL schemas |
+| pytest | Approval boundaries, snapshots, validation and database integration | Exercises actual endpoints against isolated PostgreSQL schemas |
 
 No new runtime dependencies or Docker services are required. Existing API, PostgreSQL and discovery worker containers continue to run. The worker handles discovery; follow-up visibility is calculated by the API when the dashboard requests it.
 
@@ -113,12 +113,11 @@ Set each checklist item true only after checking it. Use the dashboard to record
 Tests and logs:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose logs --tail 80 api worker
 ```
 
-The Docker test command includes the SQLite suite and isolated PostgreSQL schemas. It does not create test applications in your live tables.
+The Docker test command uses a separate PostgreSQL server and isolated schemas. It does not create test applications in your live tables.
 
 ## Limits and next phase
 

@@ -54,7 +54,7 @@ flowchart TD
 
 Python keeps imports, discovery and matching in one language; FastAPI exposes validated APIs and interactive documentation; SQLAlchemy handles database access; PostgreSQL stores durable shared state; Alembic upgrades existing databases; Docker Compose runs the API and database consistently. These continue from Phases 1/2.
 
-New: **pypdf** reads text locally without sending résumés to an external service. pdfplumber is an alternative for layout-heavy documents; OCR would be necessary for scanned pages. SHA-256 identifies file content without relying on filenames. Deterministic term matching is easy to explain and test; embeddings or an LLM could interpret prose better, but would need a labeled evaluation set, privacy decisions and calibrated thresholds before replacing this percentage. pytest covers policy boundaries and API integration; SQLite speeds up tests and isolated PostgreSQL schemas check production-database behavior.
+New: **pypdf** reads text locally without sending résumés to an external service. pdfplumber is an alternative for layout-heavy documents; OCR would be necessary for scanned pages. SHA-256 identifies file content without relying on filenames. Deterministic term matching is easy to explain and test; embeddings or an LLM could interpret prose better, but would need a labeled evaluation set, privacy decisions and calibrated thresholds before replacing this percentage. pytest covers policy boundaries and API integration; isolated PostgreSQL schemas check production database behavior.
 
 ## Start or upgrade — PowerShell
 
@@ -139,7 +139,7 @@ If `next_offset` is non-null, use that value for the next `job_offset` for that 
 ## Verification and remaining work
 
 ```powershell
-docker compose run --rm -e TEST_POSTGRES=1 api python -m pytest -q -p no:cacheprovider
+.\test.ps1
 docker compose ps
 docker compose logs --tail 50 api
 ```
