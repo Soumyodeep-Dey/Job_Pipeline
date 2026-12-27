@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ApplicationPreparation, Company, Job, JobEvidence, Resume, ResumeProposal
-from app.resumes import master_resume_id, resume_contains, skills_list
+from app.resumes import master_resume_id
+from app.match_plan import plan, tailor, VERSION
+from app.discovery.vacancies import unavailable
 from app.resume_exports import export_resume
 
 router = APIRouter(tags=['Resume review and export'])
@@ -32,6 +34,9 @@ def fingerprint(db, job):
     from app.models import JobRequirementReview
     review = db.get(JobRequirementReview, job.job_id)
     review_marker = {'requirements_review_version': review.version} if review else {}
+    structured = evidence.explanation.get('requirements_text') if evidence else None
+    if structured and structured != evidence.description:
+        review_marker['requirements_text'] = structured
     return digest(json.dumps({**review_marker, 'role': job.role, 'company': job.company_id, 'location': job.location,
         'source_url': job.source_url, 'required_skills': job.required_skills,
         'description': evidence.description if evidence else ''}, sort_keys=True))
@@ -49,6 +54,21 @@ def stale_reason(db, job, proposal):
     if fingerprint(db, job) != proposal.job_fingerprint:
         return 'Job requirements or description changed; create a new proposal'
     return None
+
+def needs_draft(db, job, proposal):
+    if proposal is None or proposal.status == 'superseded':
+        return True
+    if proposal.status == 'rejected' or proposal.evidence.get('edits'):
+        return False
+    if proposal.status == 'approved':
+        return bool(stale_reason(db, job, proposal))
+    return proposal.evidence.get('version') != VERSION or bool(stale_reason(db, job, proposal))
+
+
+@router.get('/jobs/{job_id}/match')
+def job_match(job_id: str, db: DB):
+    return plan(db, get_job(db, job_id))
+
 
 def approved_proposal(db, job):
     proposal = latest(db, job.job_id)
@@ -121,16 +141,10 @@ def create_proposal(job_id: str, payload: ProposalInput, db: DB):
     if master is None:
         raise HTTPException(422, 'Select an imported master resume first')
     original = normalized(master.text)
-    comparison = []
-    for skill in skills_list(job.required_skills):
-        supported = resume_contains(original, skill)
-        quotes = [line.strip() for line in original.splitlines() if resume_contains(line, skill)]
-        comparison.append({'requirement': skill, 'supported': supported, 'source_quote': quotes[0] if quotes else ''})
-    matched = [r['requirement'] for r in comparison if r['supported']]
-    # Conservative tailoring: spotlight only supported requirements; retain every original fact.
-    focus = 'Skills relevant to this role: ' + ', '.join(matched) if matched else ''
-    lines = original.splitlines()
-    content = '\n'.join([lines[0], focus, *lines[1:]]) if focus else original
+    evidence = plan(db, job, master)
+    if not evidence['available']:
+        raise HTTPException(409, 'The original posting is no longer available')
+    content, projects, changes = tailor(original, evidence)
     for edit in payload.edits:
         if edit.source_quote not in original:
             raise HTTPException(422, 'Each source quote must occur verbatim in the master resume')
@@ -145,9 +159,9 @@ def create_proposal(job_id: str, payload: ProposalInput, db: DB):
     proposal = ResumeProposal(id=str(uuid4()), job_id=job_id, master_id=master.id,
         created_at=datetime.now(timezone.utc), status='pending', master_text=original,
         job_fingerprint=fingerprint(db, job), content=content, content_sha256=digest(content),
-        evidence={'requirements': comparison, 'edits': [e.model_dump() for e in payload.edits],
-            'automatic_change': focus or 'No explicit supported requirements; original text retained for review',
-            'review_note': 'Source quotes establish provenance, not semantic proof of an edit. Review all wording, dates and claims. Keyword matches do not establish proficiency.'})
+        evidence={**evidence, 'selected_projects': projects, 'edits': [e.model_dump() for e in payload.edits],
+            'automatic_change': ' '.join(changes),
+            'review_note': 'Check the supporting passages, dates and claims. A keyword alone cannot establish proficiency.'})
     db.add(proposal)
     db.commit()
     return response(db, job, proposal)
@@ -167,6 +181,8 @@ def review(job_id: str, proposal_id: str, payload: ReviewInput, db: DB):
     if reason:
         raise HTTPException(409, reason)
     if payload.decision == 'approve':
+        if unavailable(db.get(JobEvidence, job_id)):
+            raise HTTPException(409, 'The original posting is no longer available')
         if not payload.confirmed_truthful:
             raise HTTPException(422, 'Confirm that you reviewed the exact version and its claims are truthful')
         pdf, word = export_resume(proposal.content)

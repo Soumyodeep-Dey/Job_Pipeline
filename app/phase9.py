@@ -119,6 +119,9 @@ def source_hash(db,job):
     evidence=db.get(JobEvidence,job.job_id)
     data={key:getattr(job,key,None) for key in ['job_id','company_id','role','location','required_skills','source_url']}
     data['description']=evidence.description if evidence else ''
+    structured = evidence.explanation.get('requirements_text') if evidence else None
+    if structured and structured != data['description']:
+        data['requirements_text'] = structured
     return sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
 def profile_response(record):
@@ -170,15 +173,19 @@ def answers(db):
 @router.get('/applicant-profile/answers')
 def reusable_answers(db:DB): return answers(db)
 
-def extract_requirements(job, description):
+def extract_requirements(job, description, *, posting_only=False):
     from app.discovery.requirements import suggest
-    data = Requirements(required_skills=skills_list(job.required_skills)).model_dump(mode='json')
+    # A previous review writes back to job.required_skills. Avoid feeding it into a fresh extraction.
+    skills = [] if posting_only else skills_list(job.required_skills)
+    data = Requirements(required_skills=skills).model_dump(mode='json')
     return suggest(job, description, data)
 
 
 def suggested_matches(db, job, ev):
     description = (ev.explanation.get('requirements_text') or ev.description) if ev else ''
-    suggested = extract_requirements(job, description)
+    previous = db.get(JobRequirementReview, job.job_id)
+    stale = bool(previous and description and previous.source_hash != source_hash(db, job))
+    suggested = extract_requirements(job, description, posting_only=stale)
     active_id = master_resume_id(db)
     resume = db.get(Resume, active_id) if active_id else None
     required = suggested['data']['required_skills']

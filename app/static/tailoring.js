@@ -1,10 +1,48 @@
-/* Wording approval is separate from job-match approval. No submissions are sent. */
+/* Render evidence as text, including untrusted words from the posting. */
+function matchCard(match, info) {
+  const card=node('section',undefined,'match-card');
+  card.append(node('small',match.reviewed?'Reviewed requirements':'Estimated from the posting','eyebrow'),
+    node('h3',info.priority),node('p','Skill coverage uses your active master. Verify the conditions separately.'));
+  if(!match.master_id) card.append(node('p','Import a master résumé to compare skills.','error'));
+  for(const [label,group] of [['Required',match.required_coverage],['Preferred',match.preferred_coverage]]) {
+    const count=group.matched.length+group.missing.length;
+    if(!count) {
+      card.append(node('p',label+' skills unknown'));
+      continue;
+    }
+    const line=node('div',undefined,'skill-group');
+    line.append(node('strong',label+(group.percent==null?'':' · '+group.matched.length+'/'+count+' ('+group.percent+'%)')));
+    if(group.matched.length) line.append(node('p','Found · '+group.matched.join(', ')));
+    if(group.missing.length) line.append(node('p',(match.master_id?'No evidence · ':'To check · ')+group.missing.join(', ')));
+    card.append(line);
+  }
+  for(const group of match.alternatives) {
+    card.append(node('p','Check alternatives · '+group.quote),
+      node('small','Master evidence · '+(group.supported.join(', ') || 'none found')+' · excluded from required score'));
+  }
+  if(match.unresolved.length) {
+    const more=node('details');
+    more.append(node('summary','Conditions to verify ('+match.unresolved.length+')'));
+    for(const issue of match.unresolved) more.append(node('p',issue));
+    card.append(more);
+  }
+  const nav=node('div',undefined,'review-links');
+  for(const [id,text] of [['requirements-review','1. Check requirements'],['tailored-review','2. Review résumé']]) {
+    const link=node('a',text);
+    link.href='#'+id;
+    link.onclick=e=>{ e.preventDefault(); $(id)?.scrollIntoView({block:'start'}); };
+    nav.append(link);
+  }
+  card.append(nav);
+  return card;
+}
 async function renderResumeReview(job, panel, version) {
   const path=`/jobs/${encodeURIComponent(job.job_id)}/resume-proposals`;
   const history=await api(path);
   if(version!==detailVersion) return;
   const current=history[0], section=node('section',undefined,'card');
-  section.append(node('h2','Review job-specific résumé'),node('p','Propose → review wording → approve → download. An 80% job match never approves résumé edits.'));
+  section.id='tailored-review';
+  section.append(node('h2','Review job-specific résumé'),node('p','Check the requirements and every line of this version. Approval can enable automatic submission when all other checks pass.'));
   if(['Applied','Interview','Offer','Withdrawn'].includes(job.status)) {
     section.append(node('p','Application history is preserved. New proposals are disabled for submitted jobs.'));
     if(current?.status==='approved') addDownloads(current);
@@ -12,7 +50,7 @@ async function renderResumeReview(job, panel, version) {
   }
   const select=node('select');
   resumes.forEach(r=>select.append(option(r.id,r.filename)));
-  if(current) select.value=current.master_id;
+  if(current && resumes.some(r=>r.id===current.master_id)) select.value=current.master_id;
   const create=node('button',current?'Create fresh proposal from master':'Create proposal from master','secondary');
   create.type='button';
   create.onclick=()=>action(create,async()=>{
@@ -25,15 +63,24 @@ async function renderResumeReview(job, panel, version) {
   if(current.stale_reason) section.append(node('p',current.stale_reason,'error'));
   section.append(node('p',current.evidence.automatic_change));
   section.append(node('p',current.evidence.review_note,'muted'));
-  if(!current.evidence.requirements.length) section.append(node('p','Required skills are unknown. This proposal retains the master text; inspect the live posting and requirements before applying.'));
-  for(const row of current.evidence.requirements) {
+  if(!current.evidence.requirements.length) section.append(node('p','Required skills are unknown. Check the original posting before applying.'));
+  for(const project of current.evidence.selected_projects || []) {
+    const details=node('details');
+    details.append(node('summary',project.title),node('p',project.terms.length?'Relevant terms · '+project.terms.join(', '):'Additional example from the master'),node('p',project.source));
+    section.append(details);
+  }
+  const quotes=node('details');
+  quotes.append(node('summary','Compare required and preferred skills with the master'));
+  for(const row of [...current.evidence.requirements,...(current.evidence.preferred || [])]) {
     const item=node('div',undefined,'card');
     item.append(node('strong',`${row.requirement}: ${row.supported?'text evidence found':'not supported'}`));
     if(row.source_quote) item.append(node('p',row.source_quote));
-    section.append(item);
+    if(current.evidence.preferred?.includes(row)) item.prepend(node('small','Preferred · '));
+    quotes.append(item);
   }
-  for(const [title,text] of [['Original master',current.original],['Proposed final text',current.proposed],['Before and after changes',current.diff || 'No wording changes']]) {
-    const details=node('details');details.append(node('summary',title));
+  section.append(quotes);
+  for(const [title,text] of [['Proposed final text',current.proposed],['Original master',current.original],['Before and after changes',current.diff || 'No wording changes']]) {
+    const details=node('details');details.open=title==='Proposed final text';details.append(node('summary',title));
     const pre=node('pre',text);pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';details.append(pre);section.append(details);
   }
   if(current.evidence.edits.length) section.append(jsonDetails('Edit reasons and source quotes',current.evidence.edits));
@@ -47,7 +94,7 @@ async function renderResumeReview(job, panel, version) {
     await send(path,'POST',{resume_id:current.master_id,edits:[...current.evidence.edits,edit]});
     notice('Revision saved. Review and approve the new version before exporting.');await refreshJob(job);
   });};
-  section.append(editForm);
+  if(!current.stale_reason) section.append(editForm);
   if(current.status==='pending' && !current.stale_reason) {
     const [label,confirmed]=checkField('I reviewed this exact version and confirm its claims are truthful and supported');section.append(label);
     const approve=node('button','Approve this résumé and create exports'), reject=node('button','Reject this version','secondary');

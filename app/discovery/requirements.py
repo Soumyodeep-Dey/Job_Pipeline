@@ -30,6 +30,24 @@ MANDATE = re.compile(r"\b(?:must|mandatory|required|minimum|at least|proficiency
 MODES = {"hybrid": r"\bhybrid\b", "remote": r"\bremote\b", "on_site": r"\bon[ -]?site\b|\bin.office\b"}
 
 
+# Older imports collapsed headings and bullet separators into one paragraph.
+FLAT_HEADING = re.compile(
+    r"\b(?:(?:(?:minimum|basic|required|preferred|technical) )?(?:requirements|qualifications)|"
+    r"required skills|preferred skills|what you.ll (?:need|bring(?: to the table)?)|"
+    r"what we.re looking for|nice to have|responsibilities|benefits|about us|what we offer)\s*:", re.I)
+
+
+def requirement_lines(description):
+    text = (description or "").strip()
+    if "\n" in text or not FLAT_HEADING.search(text):
+        return text.splitlines()
+    # Keep the introduction intact. Only restore sentence boundaries inside labeled sections.
+    start = FLAT_HEADING.search(text).start()
+    body = FLAT_HEADING.sub(r"\n\g<0>\n", text[start:])
+    body = re.sub(r"(?<!\be\.g)(?<!\bi\.e)\.\s+(?:\.\s+)*(?=[A-Z0-9])", ".\n", body)
+    return [text[:start], *body.splitlines()]
+
+
 def suggest(job, description, data):
     evidence = []
     section = None
@@ -45,7 +63,7 @@ def suggest(job, description, data):
     elif cities:
         issues.append("Check which office city applies: " + ", ".join(cities))
     modes = {key for key, pattern in MODES.items() if re.search(pattern, location, re.I)}
-    for raw in (description or "").splitlines():
+    for raw in requirement_lines(description):
         line = raw.strip(" \t-•")
         if not line:
             continue
@@ -88,7 +106,12 @@ def suggest(job, description, data):
         found = [s for s in SKILLS if resume_contains(line, s.casefold())]
         if "React Native" in found and not re.search(r"\breact\b(?! native)", line, re.I):
             found.remove("React")
-        if not preferred and ((found and re.search(r"\b(?:or|one of|such as|e\.g\.|either|any of)\b", line, re.I))
+        # A parenthetical example of an action need not introduce alternative skills.
+        alternatives = re.sub(r"\(e\.g\.,?[^()]*\)", "", line, flags=re.I)
+        if any(not resume_contains(alternatives, skill.casefold()) for skill in found):
+            alternatives = line
+        if not preferred and ((found and re.search(r"\b(?:or|one of|such as|either|any of)\b|\be\.g\.", alternatives, re.I))
+                              or (len(found) > 1 and re.search(r"\w\s*/\s*\w", line))
                               or re.search(r"degree|bachelor|master.s|certification|clearance|citizenship", line, re.I)):
             issues.append(line[:500])
             continue

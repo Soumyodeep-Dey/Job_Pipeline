@@ -70,7 +70,12 @@ function renderJobs() {
     const info=vacancyInfo[job.job_id];
     if(info && !info.rule_exclusion) {
       button.append(node('small',vacancyLabel(info)));
-      if(info.preview?.percent!=null) button.append(node('small','Estimated résumé coverage '+info.preview.percent+'%'));
+      if(info.priority) {
+        button.append(node('small',info.priority,'review-label'));
+        const skills = info.preview.percent == null ? 'Required coverage unknown' : info.preview.percent+'% required';
+        const bonus = info.preferred.percent == null ? '' : ' · '+info.preferred.percent+'% preferred';
+        button.append(node('small',skills+bonus),node('small','Résumé · '+(info.draft || 'no draft')));
+      }
       if(info.experience_gap) button.append(node('small',info.experience_gap,'error'));
       else if(info.years!=null) button.append(node('small','Suggested minimum '+info.years+' years'));
     }
@@ -87,6 +92,11 @@ async function openJob(job) {
   const panel=$('detail'); panel.replaceChildren(node('p',job.company,'eyebrow'),node('h2',job.role),node('p',job.location || 'Location not specified','muted'));
   panel.append(node('span',vacancyInfo[job.job_id]?.rule_exclusion?'Excluded by discovery':approval.status,'badge'),node('span',`Approval: ${approval.method}`,'badge'));
   panel.append(node('p',`Résumé coverage: ${approval.resume_match_percent == null ? 'Unknown' : approval.resume_match_percent.toFixed(1)+'%'} · Suitability: ${job.match_score ?? 'Unknown'}`));
+  if(vacancyInfo[job.job_id]?.priority) {
+    const match=await api('/jobs/'+id+'/match');
+    if(version!==detailVersion) return;
+    panel.append(matchCard(match,vacancyInfo[job.job_id]));
+  }
   const vacancy=evidence?.explanation?.availability;
   if(vacancy) {
     panel.append(node('p',vacancyLabel(vacancy)));
@@ -94,7 +104,7 @@ async function openJob(job) {
     if(vacancy.reason) panel.append(node('p',vacancy.reason+(vacancy.current_title?' Current title: '+vacancy.current_title:''),'error'));
   }
   if(job.source_url) { try { const url=new URL(job.source_url); if(['http:','https:'].includes(url.protocol)){const a=node('a','Open original posting ↗'); a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';panel.append(a);} } catch {} }
-  const description=node('details'); description.open=true;description.append(node('summary','Job description'),node('p',evidence?.explanation?.requirements_text || evidence?.description || 'No discovery description is stored for this job. Use the original posting to verify requirements.','description'));panel.append(description);if(evidence?.explanation?.disposition==='excluded')panel.append(node('p','Discovery excluded this posting using matching rules. A Rejected tracking status alone is not evidence of an employer rejection.','muted'));
+  const description=node('details'); description.open=!vacancyInfo[job.job_id]?.priority;description.append(node('summary','Job description'),node('p',evidence?.explanation?.requirements_text || evidence?.description || 'No discovery description is stored for this job. Use the original posting to verify requirements.','description'));panel.append(description);if(evidence?.explanation?.disposition==='excluded')panel.append(node('p','Discovery excluded this posting using matching rules. A Rejected tracking status alone is not evidence of an employer rejection.','muted'));
   if(evidence) {
     const {requirements_text,...explanation}=evidence.explanation;
     panel.append(jsonDetails('Discovery explanation & warnings',explanation));
@@ -160,7 +170,12 @@ async function importResume(file){const body=new FormData();if(file)body.append(
 $('resume-form').onsubmit=e=>{e.preventDefault();const file=$('resume-file').files[0];action($('resume-form'),async()=>{if(!file)throw new Error('Choose a PDF.');if(file.size>10*1024*1024)throw new Error('The PDF exceeds 10 MB.');await importResume(file);$('resume-file').value='';});};
 $('rescan').onclick=()=>action($('resume-form'),()=>importResume());
 async function loadDiagnostics(){
-  const report=await api('/discovery/diagnostics'), f=report.funnel;
+  const [report,quality]=await Promise.all([api('/discovery/diagnostics'),api('/discovery/match-quality')]);
+  const f=report.funnel;
+  const percent=value=>value==null?'unavailable':value+'%';
+  $('match-quality').textContent=quality.reviewed_jobs
+    ? `Across ${quality.reviewed_jobs} current India reviews, ${quality.correct} of ${quality.suggested} suggested required skills agreed with your review (precision ${percent(quality.precision)}). The extractor found ${quality.correct} of ${quality.confirmed} confirmed required skills (recall ${percent(quality.recall)}).`
+    : 'Save a requirements review for a discovered India job to measure how many required skills the extractor found and how many you confirmed.';
   const summary=`${f.active_matches} open India matches · ${f.unavailable} unavailable or changed · ${f.legacy_rejected_with_discovery_exclusion} historical rule exclusions · ${f.stored_jobs} records overall.`;
   if($('discovery-funnel'))$('discovery-funnel').textContent=summary+' Counts are before other filters.';
   const panel=$('source-diagnostics');panel.replaceChildren(node('p',summary));

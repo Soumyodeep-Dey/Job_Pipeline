@@ -39,7 +39,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Job Pipeline - Phase 11", lifespan=lifespan)
+app = FastAPI(title="Job Pipeline - Phase 12", lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(","))
 app.include_router(operations_router)
@@ -56,7 +56,7 @@ app.include_router(resume_router)
 from app.master import router as master_router
 app.include_router(master_router)
 app.include_router(coverage_router)
-from app.discovery.refresh import router as refresh_router
+from app.discovery.refresh import router as refresh_router, review_order
 from app.discovery.vacancies import OPEN
 from app.models import JobEvidence
 app.include_router(refresh_router)
@@ -169,7 +169,7 @@ def list_jobs(
     location: str | None = None, min_match_score: float | None = Query(None, ge=0, le=100),
     offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500),
     scope: Literal["all", "india", "history", "opportunities"] = "all",
-    target_only: bool = False,
+    target_only: bool = False, order: Literal["recent", "match"] = "recent",
 ):
     query = select(Job, Company.name).join(Company)
     if company:
@@ -198,7 +198,10 @@ def list_jobs(
             return scope == "all" or india == (scope == "india")
         rows = [row for row in db.execute(query)
                 if visible(row[0])
-                and (not roles or target_role_matches(row[0].role, roles))][offset:offset + limit]
+                and (not roles or target_role_matches(row[0].role, roles))]
+        if scope == "opportunities" and order == "match":
+            rows.sort(key=lambda row: review_order(db, row[0]))
+        rows = rows[offset:offset + limit]
     return [job_response(job, name) for job, name in rows]
 
 

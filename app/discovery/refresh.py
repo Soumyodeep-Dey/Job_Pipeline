@@ -8,24 +8,68 @@ from app.database import get_db
 from app.discovery.location import india_opportunity
 from app.discovery.vacancies import availability, unavailable, OPEN
 from app.models import ApplicationPreparation, ApplicantProfile, BackgroundTask, Company, Job, JobEvidence
-from app.phase9 import suggested_matches
+from app.phase9 import eligibility, extract_requirements, source_hash
+from app.models import JobRequirementReview
+from app.match_plan import plan, priority, terms
+from app.tailoring import latest, stale_reason
+
+
+def match_summary(db, job, ev=None):
+    match = plan(db, job, ev=ev)
+    profile = db.get(ApplicantProfile, 1)
+    actual = profile.data.get("experience_years") if profile else None
+    conditions = eligibility(db, job) if match["reviewed"] else {}
+    label, rank = priority(match, {**conditions, "experience_years": actual})
+    info = {"preview": match["required_coverage"], "preferred": match["preferred_coverage"],
+            "years": match["minimum_years"], "reviewed": match["reviewed"],
+            "conditions": len(match["unresolved"]), "priority": label, "rank": rank}
+    if actual is not None and info["years"] is not None and actual < info["years"]:
+        info["experience_gap"] = f"Posting suggests {info['years']:g} years. Your profile lists {actual:g}."
+    return info
+
+
+def review_order(db, job):
+    summary = match_summary(db, job)
+    required = summary["preview"]["percent"]
+    preferred = summary["preferred"]["percent"]
+    return (summary["rank"], -(required if required is not None else -1),
+            summary["conditions"], -(preferred if preferred is not None else -1))
 
 router = APIRouter(tags=["Vacancy review"])
 
 
+@router.get("/discovery/match-quality")
+def match_quality(db: Session = Depends(get_db)):
+    """Compare posting-only suggestions to current reviews, without using saved skills as input."""
+    samples = found = proposed = confirmed = 0
+    query = (select(Job, JobEvidence, JobRequirementReview)
+             .join(JobEvidence, JobEvidence.job_id == Job.job_id)
+             .join(JobRequirementReview, JobRequirementReview.job_id == Job.job_id))
+    for job, ev, review in db.execute(query):
+        description = ev.explanation.get("requirements_text") or ev.description
+        if not description or not india_opportunity(job) or unavailable(ev) or review.source_hash != source_hash(db, job):
+            continue
+        predicted = set(extract_requirements(job, description, posting_only=True)["data"]["required_skills"])
+        actual = set(terms(review.data.get("required_skills")))
+        samples += 1
+        found += len(predicted & actual)
+        proposed += len(predicted)
+        confirmed += len(actual)
+    return {"reviewed_jobs": samples, "correct": found, "suggested": proposed, "confirmed": confirmed,
+            "precision": round(100 * found / proposed, 1) if proposed else None,
+            "recall": round(100 * found / confirmed, 1) if confirmed else None}
+
+
 @router.get("/discovery/vacancies")
 def vacancies(db: Session = Depends(get_db)):
-    profile = db.get(ApplicantProfile, 1)
-    actual = profile.data.get("experience_years") if profile else None
     rows = {}
-    for job, ev in db.execute(select(Job, JobEvidence).join(JobEvidence).where(Job.status.in_(OPEN))):
+    for job, ev in db.execute(select(Job, JobEvidence).outerjoin(JobEvidence).where(Job.status.in_(OPEN))):
         info = {**availability(ev), "company_id": job.company_id}
         if india_opportunity(job) and not unavailable(ev):
-            suggestion = suggested_matches(db, job, ev)
-            info["preview"] = suggestion["preview"]
-            info["years"] = suggestion["data"]["minimum_experience_years"]
-            if actual is not None and info["years"] is not None and actual < info["years"]:
-                info["experience_gap"] = f"Posting suggests {info['years']:g} years. Your profile lists {actual:g}."
+            info.update(match_summary(db, job, ev))
+            current = latest(db, job.job_id)
+            if current:
+                info["draft"] = "stale" if stale_reason(db, job, current) else current.status
         rows[job.job_id] = info
     # Label historical rule exclusions explicitly, independent of employer decisions.
     excluded = select(Job.job_id).join(JobEvidence).where(

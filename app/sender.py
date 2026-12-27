@@ -22,7 +22,7 @@ from app.hosted_forms import ReviewNeeded, submit_hosted
 from app.models import (ApplicantProfile, ApplicationPreparation, DispatchAttempt,
                         DispatchControl, Job, JobEvidence)
 from app.phase9 import eligibility
-from app.tailoring import approved_proposal, create_proposal, latest, ProposalInput, stale_reason
+from app.tailoring import approved_proposal, create_proposal, latest, ProposalInput, needs_draft
 
 STOP = Event()
 log = logging.getLogger(__name__)
@@ -69,6 +69,8 @@ def current_posting(job, evidence):
 
 def consider(db, job):
     """Make proposals for relevant jobs. A human approves the exact resulting PDF."""
+    if job.status not in {"New", "Shortlisted", "Approved"}:
+        return None
     if not enabled(db) or not budget(db, now())["can_send"] or not india_opportunity(job):
         return None
     roles = get_profile(db).target_roles
@@ -80,8 +82,11 @@ def consider(db, job):
     ev = db.get(JobEvidence,job.job_id)
     if not ev or unavailable(ev):
         return None
+    previous = db.get(DispatchAttempt, job.job_id)
+    if previous and previous.submission_started_at is not None:
+        return None
     proposal = latest(db,job.job_id)
-    if proposal is None or proposal.status == "superseded" or (proposal.status in ("pending","approved") and stale_reason(db,job,proposal)):
+    if needs_draft(db, job, proposal):
         from app.resumes import master_resume_id
         if master_resume_id(db):
             create_proposal(job.job_id,ProposalInput(),db)
@@ -92,7 +97,6 @@ def consider(db, job):
     url = destination(job,ev)
     if not url:
         return None
-    previous = db.get(DispatchAttempt, job.job_id)
     if previous:
         if previous.state in {"waiting_answers", "scheduled"} and previous.submission_started_at is None:
             if previous.state == "waiting_answers" and not questions_resolved(db, job.job_id):

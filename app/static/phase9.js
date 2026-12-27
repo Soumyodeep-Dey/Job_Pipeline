@@ -48,7 +48,7 @@ async function renderEligibility(job,panel,version) {
   const path=`/jobs/${encodeURIComponent(job.job_id)}`;
   const [requirements,result,answerSet]=await Promise.all([api(path+'/requirements'),api(path+'/eligibility'),api(path+'/application-answers')]);
   if(version!==detailVersion)return;
-  const section=node('section',undefined,'card');section.append(node('h2','Requirements and eligibility'),node('strong',result.status.replaceAll('_',' ')),node('p',result.note,'muted'));
+  const section=node('section',undefined,'card');section.id='requirements-review';section.append(node('h2','Requirements and eligibility'),node('strong',result.status.replaceAll('_',' ')),node('p',result.note,'muted'));
   for(const check of result.checks)section.append(node('p',`${check.state.toUpperCase()} · ${check.message}`));
   section.append(jsonDetails('Required and preferred skill evidence',{required:result.required_skill_coverage,preferred_matches:result.preferred_skill_matches}));
   section.append(jsonDetails('Confirmed answers for this application',answerSet.answers));
