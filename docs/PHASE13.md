@@ -1,6 +1,6 @@
 # Phase 13 · Daily application plan
 
-[All phases](../README.md) · [Previous → Phase 12.2](PHASE12_2.md)
+[All phases](../README.md) · [Next → Gmail application tracking](PHASE14.md) · [Previous → Phase 12.2](PHASE12_2.md)
 
 ## Check before sending
 

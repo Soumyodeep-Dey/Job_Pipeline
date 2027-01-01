@@ -2,7 +2,9 @@
 
 A Python, FastAPI and PostgreSQL project for discovering jobs and tracking applications, built in cumulative phases. **Phase 1 remains the foundation; Phase 2 adds discovery on top of it.**
 
-**Current phase — [Phase 13 · Daily application plan](docs/PHASE13.md)**
+**Current phase — [Phase 14 · Gmail application tracking](docs/PHASE14.md)**
+
+Ask Codex **“Sync Gmail for my tracked applications”** for an on-demand read-only search of the connected mailbox. In **Applications & follow-ups**, review ambiguous messages and proposed status changes against the original email. Refresh reloads PostgreSQL records only. No recurring Gmail check or public webhook is required.
 
 Open **Today's application plan** in Job review to compare unused slots, locally ready jobs and the number that can proceed now. Choose **Check again** for a fresh read-only check. Each job links to its next review step. The plan never enables sending or submits applications.
 
@@ -31,7 +33,11 @@ Open [Job review](http://localhost:8000/) with the credentials from your private
 | 11 — India vacancy review | Follow official openings links, refresh employer boards, retire stale listings and preview requirements against the master résumé | Implemented for supported boards | [Phase 11](docs/PHASE11.md) |
 | 12 — Job matching and tailored drafts | Review priority, required and preferred evidence, project selection, version protection and extraction quality | Implemented locally | [Phase 12](docs/PHASE12.md) |
 | 12.2 — Focused résumé review | Role-specific summary, selected experience, source comparison, verified exports and application checks | Implemented locally | [Phase 12.2](docs/PHASE12_2.md) |
-| 13 — Daily application plan | Local readiness checks, daily allowance, blocked applications and next steps | Implemented locally | [Phase 13](docs/PHASE13.md) |
+| 13 — Improved automatic applications and reusable answers | Daily plan and readiness checks alongside the existing sender and reusable answers | Implemented locally | [Phase 13](docs/PHASE13.md) · [Answers](docs/PHASE10_1.md) |
+| 14 — Gmail integration and application tracking | On-demand Gmail connector, receipt matching, application timelines and outcome review | Implemented locally | [Phase 14](docs/PHASE14.md) |
+| 15 — Interview preparation and recruiter communication | Interview practice and reviewed responses | Planned | — |
+| 16 — Application analytics and continuous improvement | Pipeline metrics and feedback | Planned | — |
+| 17 — Cloud deployment | 24/7 operation | Planned | — |
 
 Phase 8 keeps résumé approval separate from job-match approval. Review and explicitly approve each job-specific version before exporting or using the normal submission-recording flow. Choose AI Engineer, Data Engineer or custom designations under **Background tasks → Target designations**. The existing worker uses the saved selection; changing a designation never adds unproven résumé skills.
 

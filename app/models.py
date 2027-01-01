@@ -130,6 +130,27 @@ class Notification(Base):
     read: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class ApplicationMail(Base):
+    __tablename__ = "application_mail"
+    message_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(32))
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("jobs.job_id"), index=True)
+    candidates: Mapped[list] = mapped_column(JSON)
+    kind: Mapped[str] = mapped_column(String(32))
+    domain: Mapped[str] = mapped_column(String(253))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decision: Mapped[str] = mapped_column(String(24))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_status: Mapped[str | None] = mapped_column(String(32))
+
+
+class GmailSync(Base):
+    __tablename__ = "gmail_sync"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    imported: Mapped[int] = mapped_column()
+
+
 class WorkerState(Base):
     __tablename__ = "worker_state"
     id: Mapped[int] = mapped_column(primary_key=True)

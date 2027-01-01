@@ -66,6 +66,7 @@ async function renderPreparation(job, panel, version, resumeState) {
   panel.append(section);
 }
 async function loadApplications() {
+  await loadGmailTracking();
   const rows=await allPages('/applications',200);
   const visible=$('followups-only').checked?rows.filter(r=>r.due):rows;
   $('application-list').replaceChildren();
