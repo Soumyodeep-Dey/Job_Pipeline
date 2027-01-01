@@ -118,6 +118,7 @@ def job_for(db,job_id,lock=False):
 def source_hash(db,job):
     evidence=db.get(JobEvidence,job.job_id)
     data={key:getattr(job,key,None) for key in ['job_id','company_id','role','location','required_skills','source_url']}
+    data['required_skills'] = (data['required_skills'] or '').strip() or None
     data['description']=evidence.description if evidence else ''
     structured = evidence.explanation.get('requirements_text') if evidence else None
     if structured and structured != data['description']:

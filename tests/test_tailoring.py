@@ -87,11 +87,11 @@ def test_fabricated_evidence_and_wrong_job_are_rejected(proposal_job):
         'decision':'approve','content_sha256':proposal['content_sha256'],'confirmed_truthful':True}).status_code==404
 
 
-@pytest.mark.parametrize('change',['requirements','master_text','master_selection'])
+@pytest.mark.parametrize('change',['role','master_text','master_selection'])
 def test_changed_inputs_require_new_review(proposal_job, session_factory, monkeypatch, change):
     c=proposal_job; proposal=propose(c); assert approve(c,proposal).status_code==200
     with session_factory() as db:
-        if change=='requirements': db.get(Job,'review').required_skills='Java'
+        if change=='role': db.get(Job,'review').role='Different job'
         if change=='master_text': db.get(Resume,'master').text+=' New text'
         db.commit()
     if change=='master_selection': monkeypatch.setenv('MASTER_RESUME_ID','another')

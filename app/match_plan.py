@@ -7,17 +7,17 @@ from app.models import JobEvidence, JobRequirementReview, Resume
 from app.phase9 import extract_requirements, source_hash
 from app.resumes import master_resume_id, resume_contains, skills_list
 
-VERSION = "extractive-v1"
+VERSION = "focused-12.2"
 # These topics can move a project up the page. They never count as a qualification.
 TOPICS = {
     "AI": (r"\b(?:ai|ml|machine learning|llms?|rag|nlp|generative|deep learning)\b",
            ("embeddings", "openai", "qdrant", "rag", "large language models", "langchain")),
     "Data": (r"\b(?:data engineer\w*|etl|analytics|pipelines?|data ingestion|data platform|big data)\b",
-             ("sql", "postgresql", "ingestion", "normalized", "data research", "database")),
+             ("sql", "postgresql", "ingestion", "normalized", "data research", "database", "excel", "charts", "data pipelines")),
     "Web": (r"\b(?:full[ -]?stack|web|frontend|front.end|ui developer|react)\b",
-            ("react", "next.js", "typescript", "browser", "web", "javascript")),
+            ("react", "next.js", "typescript", "browser", "react native", "javascript")),
     "Services": (r"\b(?:back.end|backend|apis?|distributed systems|connectors?|microservices?)\b",
-                 ("rest apis", "fastapi", "express.js", "docker", "node.js")),
+                 ("rest apis", "fastapi", "express.js", "docker", "node.js", "software development", "application workflows", "onboarding features", "test changes")),
     "Security": (r"\b(?:security|cybersecurity|soc|siem|monitoring|incident response)\b",
                  ("network security", "role-based access", "telemetry", "monitor", "linux")),
 }
@@ -75,13 +75,25 @@ def plan(db, job, master=None, ev=None):
                                 "supported": [s for s in options if resume_contains(text, s)]})
     req = evidence_for(text, required)
     pref = evidence_for(text, preferred)
-    return {"version": VERSION, "master_id": master.id if master else None,
+    # One unresolved statement counts once, even when it lists several alternatives.
+    denominator = len(req) + len(issues)
+    verified = sum(row["supported"] for row in req)
+    coverage_summary = {"supported": verified, "total": denominator,
+                        "percent": round(100 * verified / denominator, 1) if denominator and master else None}
+    # Hints point to the original line. A mention never resolves the condition.
+    hints = []
+    for issue in issues:
+        keys = [s.casefold() for s in SKILLS if resume_contains(issue, s.casefold())]
+        hints.append({"condition": issue, "evidence": [row for row in evidence_for(text, keys)
+                                                       if row["supported"] and row["source_quote"]]})
+    return {"condition_hints": hints, "evidence_coverage": coverage_summary, "version": VERSION, "master_id": master.id if master else None,
             "reviewed": reviewed, "available": not unavailable(ev),
             "requirements": req, "preferred": pref,
             "required_coverage": coverage(req, bool(master)),
             "preferred_coverage": coverage(pref, bool(master)),
             "alternatives": choices, "unresolved": issues,
             "minimum_years": data.get("minimum_experience_years"),
+            "software_role": bool(re.search(r"\b(?:sde|software (?:development )?engineer)\b", job.role, re.I)),
             "title_topics": [name for name, (pattern, _) in TOPICS.items()
                              if re.search(pattern, job.role, re.I)],
             "topics": [name for name, (pattern, _) in TOPICS.items()
@@ -136,59 +148,126 @@ def paragraphs(lines):
     return result
 
 
-def tailor(original, match):
-    """Rank intact skills and projects. Leave unrecognized layouts intact."""
-    sections = split_sections(original)
-    changes = []
-    selected = []
-    if not match["topics"] and not any((match["required_coverage"]["matched"],
-                                        match["preferred_coverage"]["matched"], match["alternatives"])):
-        return original, [], ["No specific evidence to prioritize. Kept the original wording."]
-    if not sections[0][1] or len(sections) == 1:
-        return original, [], ["Unrecognized layout. Kept the master wording and order for review."]
+# Only these complete sentences can be paraphrased. Unrecognized claims stay verbatim.
+REWRITES = {
+    "Refine prompts for large language models and check outputs for accuracy and consistency.":
+        "Evaluate large language model responses for accuracy and consistency and refine prompts.",
+    "Monitor live RTSP video streams and system telemetry to investigate performance issues.":
+        "Investigate performance issues using live RTSP video streams and system telemetry.",
+    "Test application workflows, report defects and resolve support tickets within service targets.":
+        "Test application workflows and report defects. Resolve support tickets within service targets.",
+    "Built web and mobile onboarding features in Next.js and React Native.":
+        "Developed onboarding features for web and mobile applications using Next.js and React Native.",
+    "Reviewed scientific and business reports, summarized findings and created charts and presentations to explain the results.":
+        "Analyzed scientific and business reports and presented the findings in charts and presentations.",
+    "Turned secondary market research into charts for team decisions and updated web content using basic SEO practices.":
+        "Created charts from secondary market research to inform team decisions.",
+    "Built a Python and FastAPI service that imports employer records from Excel and collects listings from Greenhouse, Lever and Ashby.":
+        "Built a Python service with FastAPI to import employer records from Excel and collect vacancies from Greenhouse, Lever and Ashby.",
+    "Split documents into chunks, indexed embeddings in Qdrant and retrieved relevant passages for OpenAI responses.":
+        "Indexed document chunks as embeddings in Qdrant and retrieved passages to support OpenAI responses.",
+    "Designed REST APIs and role-based access for property listings and maintenance requests.":
+        "Designed role-based access and REST APIs for property listings and maintenance requests.",
+}
+FOCUS = {"AI": "AI applications", "Web": "web development", "Security": "systems monitoring and access control",
+         "Services": "backend services", "Data": "data processing"}
 
-    output = list(sections[0][1])
+
+def tailor(original, match):
+    sections = split_sections(original)
+    primary = match["title_topics"] or match["topics"]
     keep = match["required_coverage"]["matched"] + match["preferred_coverage"]["matched"]
     keep += [s for choice in match["alternatives"] for s in choice["supported"]]
+    if not sections[0][1] or len(sections) == 1 or not (primary or keep):
+        return original, [], ["Kept the original text. Check the layout and evidence manually."]
+
+    output = list(sections[0][1])
+    intro = len(output)
+    trace, selected, omitted, examples = [], [], [], []
+    skill_terms = []
     for heading, lines in sections[1:]:
-        output.append(heading)
         name = heading.casefold().rstrip(":")
-        if name in ("technical skills", "skills") and all(
-                re.search(r"\s{2,}|:\s", s) for s in lines):
-            ordered = sorted(lines, key=lambda s: -rank_block([s], match)[0])
-            if ordered != lines:
-                changes.append("Moved the most relevant skill groups to the top.")
-            output.extend(ordered)
-        elif lines and (name.endswith("projects") or "experience" in name) and DUTY.match(lines[0]):
-            groups = []
-            for line in lines:
-                if DUTY.match(line):
-                    groups.append([line])
-                else:
-                    groups[-1].append(line)
-            if name.endswith("projects"):
-                ranked = [(block, *rank_block(block, match)) for block in groups]
-                ranked.sort(key=lambda row: -row[1])
-                if ranked[0][1]:
-                    # Prefer two strong examples, retaining any other unique evidence.
-                    groups = []
-                    for block, score, why in ranked:
-                        if len(groups) < 2 or any(resume_contains(" ".join(block), s) for s in keep):
-                            groups.append(block)
-                            selected.append({"title": block[0], "terms": why, "source": "\n".join(block)})
-                    changes.append("Prioritized " + groups[0][0].split("/")[0].strip() +
-                                   " using the posting and supported skills.")
-                    if len(groups) < len(ranked):
-                        changes.append("Omitted lower-priority projects from this draft only.")
-            for block in groups:
-                output.append(block[0])
-                output.extend(paragraphs(block[1:]))
+        if name in ("technical skills", "skills") and lines and all(re.search(r"\s{2,}|:\s", s) for s in lines):
+            ranked = sorted(lines, key=lambda s: -rank_block([s], match)[0])
+            output.append(heading)
+            for index, line in enumerate(ranked):
+                if index >= 3 and not any(resume_contains(line, s) for s in keep):
+                    continue
+                label, values = re.split(r"\s{2,}|:\s", line, maxsplit=1)
+                output.append(label + " — " + values)
+                skill_terms.extend(t for t in re.split(r",\s*| and ", values)
+                                   if any(resume_contains(t, s) for s in keep))
+            continue
+        if name == "certifications and training":
+            courses = [c.strip() for line in lines for c in line.split("•")]
+            chosen = [c for c in courses if rank_block([c], match)[0] or
+                      ("AI" in primary and re.search(r"\b(?:AI|prompting)\b", c, re.I))]
+            if chosen:
+                output.extend([heading, " • ".join(chosen)])
+            continue
+        if name in ("community and leadership", "languages", "certifications and training") and not any(
+                resume_contains(" ".join(lines), s) for s in keep):
+            continue
+        projects = name.endswith("projects")
+        if not lines or not (projects or "experience" in name) or not DUTY.match(lines[0]):
+            output.extend([heading, *lines])
+            continue
+        groups = []
+        for line in lines:
+            if DUTY.match(line):
+                groups.append([line])
+            else:
+                groups[-1].append(line)
+        context = match if projects else {**match, "topics": primary}
+        # A broad software title should favor building or testing software over incidental tool use.
+        if not projects and match.get("software_role") and not match["title_topics"]:
+            context = {**match, "topics": ["Services"]}
+        ranked = sorted(range(len(groups)), key=lambda i: -rank_block(groups[i], context)[0])
+        if projects:
+            indices = ranked[:2]
         else:
-            output.extend(lines)
+            indices = sorted([i for i in ranked if rank_block(groups[i], context)[0] or len(groups) == 1][:3])
+        omitted.extend(g[0] for i, g in enumerate(groups) if i not in indices)
+        if not indices:
+            continue
+        output.append(heading)
+        for i in indices:
+            block = groups[i]
+            _, reasons = rank_block(block, match)
+            if projects:
+                selected.append({"title": block[0], "terms": reasons, "source": "\n".join(block)})
+            output.append(block[0])
+            sentences = [s for para in paragraphs(block[1:]) for s in re.split(r"(?<=[.!?]) +(?=[A-Z])", para)]
+            ranked_lines = sorted(sentences, key=lambda s: -rank_block([s], context)[0])
+            for n, source in enumerate(ranked_lines[:3 if projects else 2]):
+                if n and not projects and not rank_block([source], context)[0]:
+                    continue
+                claim = REWRITES.get(source, source)
+                output.append(claim)
+                trace.append({"heading": block[0], "source": source, "claim": claim})
+            if projects and reasons and ranked_lines:
+                examples.append(block[0].split(" / ")[-1].strip().lower())
+
+    if examples and not any(h.lower().rstrip(":") == "summary" for h, _ in sections):
+        summary = "Project work covers " + " as well as ".join(examples) + "."
+        if skill_terms:
+            skills = list(dict.fromkeys(skill_terms))
+            summary += " Skills include " + (", ".join(skills[:-1]) + " and " if len(skills)>1 else "") + skills[-1] + "."
+        if primary:
+            summary = "Focused on " + " and ".join(FOCUS[t] for t in primary[:2]) + ". " + summary
+        output[intro:intro] = ["PROFESSIONAL SUMMARY", summary]
+        trace.insert(0, {"heading": "Summary · target focus and master evidence", "claim": summary,
+                         "source": "\n".join([p["title"] for p in selected] + skill_terms)})
     content = "\n".join(output)
     if any(not resume_contains(content, s) for s in keep):
-        return original, [], ["Kept the master because restructuring would remove skill evidence."]
-    return content, selected, changes or ["Kept the existing order and joined wrapped lines."]
+        return original, [], ["Kept the master because filtering would remove matched evidence."]
+    if any(" ".join(row["source"].split()) not in " ".join(original.split())
+           for row in trace if not row["heading"].startswith("Summary ·")):
+        return original, [], ["Source verification failed. Kept original wording."]
+    match.update(claim_sources=trace, omitted=omitted)
+    changes = [f"Selected {len(selected)} projects and omitted {len(omitted)} less relevant entries.",
+               f"Reworded {sum(t['source'] != t['claim'] for t in trace if t['heading'] != 'Summary · target focus and master evidence')} supported sentences."]
+    return content, selected, changes
 
 
 def priority(match, eligibility):
@@ -203,8 +282,8 @@ def priority(match, eligibility):
         return ("Experience gap" if gap else "Eligibility gap"), 4
     if evidence["percent"] is None:
         return "Verify requirements", 2
-    if evidence["percent"] < 80:
-        return "Review skill gaps", 3
+    if match["evidence_coverage"]["percent"] < 80:
+        return ("Verify conditions", 1) if match["unresolved"] and not evidence["missing"] else ("Review skill gaps", 3)
     if not match["reviewed"] or match["unresolved"] or eligibility.get("status") != "eligible":
         return "Verify conditions", 1
     return "Strong skill match", 0

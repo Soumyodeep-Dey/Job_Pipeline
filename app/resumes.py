@@ -215,7 +215,7 @@ def reassess(job_id: str, payload: AssessmentRequest, db: Session = Depends(get_
     if job is None:
         raise HTTPException(404, "Job not found")
     if payload.required_skills is not None:
-        job.required_skills = payload.required_skills
+        job.required_skills = payload.required_skills.strip() or None
     try:
         result = assess(db, job, payload.resume_id)
     except ValueError as exc:

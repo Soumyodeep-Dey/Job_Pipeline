@@ -20,7 +20,7 @@ def match_summary(db, job, ev=None):
     actual = profile.data.get("experience_years") if profile else None
     conditions = eligibility(db, job) if match["reviewed"] else {}
     label, rank = priority(match, {**conditions, "experience_years": actual})
-    info = {"preview": match["required_coverage"], "preferred": match["preferred_coverage"],
+    info = {"coverage": match["evidence_coverage"], "preview": match["required_coverage"], "preferred": match["preferred_coverage"],
             "years": match["minimum_years"], "reviewed": match["reviewed"],
             "conditions": len(match["unresolved"]), "priority": label, "rank": rank}
     if actual is not None and info["years"] is not None and actual < info["years"]:
@@ -30,7 +30,7 @@ def match_summary(db, job, ev=None):
 
 def review_order(db, job):
     summary = match_summary(db, job)
-    required = summary["preview"]["percent"]
+    required = summary["coverage"]["percent"]
     preferred = summary["preferred"]["percent"]
     return (summary["rank"], -(required if required is not None else -1),
             summary["conditions"], -(preferred if preferred is not None else -1))

@@ -72,7 +72,7 @@ function renderJobs() {
       button.append(node('small',vacancyLabel(info)));
       if(info.priority) {
         button.append(node('small',info.priority,'review-label'));
-        const skills = info.preview.percent == null ? 'Required coverage unknown' : info.preview.percent+'% required';
+        const skills = info.coverage.percent == null ? 'Evidence unknown' : info.coverage.supported+'/'+info.coverage.total+' supported · '+info.conditions+' unresolved';
         const bonus = info.preferred.percent == null ? '' : ' · '+info.preferred.percent+'% preferred';
         button.append(node('small',skills+bonus),node('small','Résumé · '+(info.draft || 'no draft')));
       }
@@ -90,8 +90,8 @@ async function openJob(job) {
   const [approval,history,evidence]=await Promise.all([api(`/jobs/${id}/approval`),api(`/jobs/${id}/resume-assessments`),fetch(`/jobs/${id}/discovery`).then(async r=>{if(r.status===404)return null; if(!r.ok)throw new Error('Could not load discovery evidence'); return r.json();})]);
   if(version!==detailVersion) return;
   const panel=$('detail'); panel.replaceChildren(node('p',job.company,'eyebrow'),node('h2',job.role),node('p',job.location || 'Location not specified','muted'));
-  panel.append(node('span',vacancyInfo[job.job_id]?.rule_exclusion?'Excluded by discovery':approval.status,'badge'),node('span',`Approval: ${approval.method}`,'badge'));
-  panel.append(node('p',`Résumé coverage: ${approval.resume_match_percent == null ? 'Unknown' : approval.resume_match_percent.toFixed(1)+'%'} · Suitability: ${job.match_score ?? 'Unknown'}`));
+  panel.append(node('span',vacancyInfo[job.job_id]?.rule_exclusion?'Excluded by discovery':approval.status,'badge'),node('span',`Job approval · ${approval.method}`,'badge'));
+  panel.append(node('p',`Saved skill assessment: ${approval.resume_match_percent == null ? 'Unknown' : approval.resume_match_percent.toFixed(1)+'%'} · Suitability: ${job.match_score ?? 'Unknown'}`));
   if(vacancyInfo[job.job_id]?.priority) {
     const match=await api('/jobs/'+id+'/match');
     if(version!==detailVersion) return;
@@ -113,6 +113,8 @@ async function openJob(job) {
     panel.append(node('p','This original listing is in history. Refresh employer listings to check it again.'));
     return;
   }
+  const resumeBadge=node('span','Checking résumé approval…','badge');
+  panel.querySelector('.badge').after(resumeBadge);
   panel.append(jsonDetails('Résumé assessment history',history));
   const form=node('form'); const skills=node('textarea'); skills.value=job.required_skills || '';skills.maxLength=10000;
   const skillsLabel=node('label','Required skills (one per comma, semicolon or line)');skillsLabel.append(skills);
@@ -122,6 +124,7 @@ async function openJob(job) {
   form.append(skillsLabel,resumeLabel,node('p','Reassessment can automatically approve at 80%+, or remove automatic approval below 80%. Coverage measures skill text, not overall hiring suitability.','muted'),assess);
   form.onsubmit=e=>{e.preventDefault();const body={required_skills:skills.value};if(select.value)body.resume_id=select.value;action(form,async()=>{const result=await send(`/jobs/${id}/resume-assessment`,'POST',body);notice(`Assessment saved. Status: ${result.status}.`);await refreshJob(job);});};panel.append(form);
   const statusForm=node('form'); const status=node('select');statuses.forEach(s=>status.append(option(s,s)));status.value=approval.status;
+  statusForm.id='job-decision';
   const statusLabel=node('label','Tracking status');statusLabel.append(status);
   const human=node('input');human.type='checkbox';human.checked=approval.human_approval;human.style.width='auto';
   const humanLabel=node('label');humanLabel.style.display='block';humanLabel.append(human,document.createTextNode(' I have reviewed and manually approve this job'));
@@ -132,8 +135,11 @@ async function openJob(job) {
   panel.append(jsonDetails('Automatic application readiness',dispatch));
   await renderEligibility(job,panel,version);
   if(version!==detailVersion) return;
-  await renderResumeReview(job,panel,version);
-  await renderPreparation(job,panel,version);
+  const current=await renderResumeReview(job,panel,version,dispatch);
+  if(version!==detailVersion) return;
+  const state=current?.stale_reason?'needs fresh review':current?.status || 'no draft';
+  resumeBadge.textContent='Résumé approval · '+state;
+  await renderPreparation(job,panel,version,state);
 }
 async function refreshJob(job) {
   // Fetch the current record even if its changed status removes it from the filter.

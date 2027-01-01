@@ -39,7 +39,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Job Pipeline - Phase 12", lifespan=lifespan)
+app = FastAPI(title="Job Pipeline - Phase 12.2", lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(","))
 app.include_router(operations_router)

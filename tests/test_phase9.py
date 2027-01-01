@@ -119,14 +119,15 @@ def test_concurrent_review_and_unresolved_conditions(scenario):
         'confirmed':True,'review_note':'Old review','data':old['suggested']['data']}).status_code==409
 
 
-def test_new_requirement_review_invalidates_resume_approval(scenario):
+def test_notice_change_rechecks_eligibility_without_losing_identical_resume(scenario):
     c=scenario; save_profile(c); review(c)
     p=c.post('/jobs/elig/resume-proposals',json={'resume_id':'master9'}).json()
     assert c.post('/jobs/elig/resume-proposals/'+p['id']+'/review',json={
         'decision':'approve','content_sha256':p['content_sha256'],'confirmed_truthful':True}).status_code==200
-    assert review(c,maximum_notice_days=20).status_code==200
-    assert c.get('/jobs/elig/resume-proposals').json()[0]['stale_reason']
-    assert c.get('/jobs/elig/resume-proposals/'+p['id']+'/export/pdf').status_code==409
+    assert review(c,maximum_notice_days=5).status_code==200
+    assert c.get('/jobs/elig/eligibility').json()['status']=='not_eligible'
+    assert not c.get('/jobs/elig/resume-proposals').json()[0]['stale_reason']
+    assert c.get('/jobs/elig/resume-proposals/'+p['id']+'/export/pdf').status_code==200
 
 
 def test_submission_freezes_confirmed_answers(scenario):

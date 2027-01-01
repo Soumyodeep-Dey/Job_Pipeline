@@ -61,6 +61,8 @@ def packet(db, job):
         reasons.append("Confirm your name and email in Applicant profile.")
     proposal, _ = approved_proposal(db, job)
     snapshot = None
+    if proposal and not state.get("resume_files_verified"):
+        reasons.append("Preview and approve a Phase 12.2 résumé with verified exports before automatic submission.")
     if not reasons:
         snapshot = {"proposal_id":proposal.id, "master_id":proposal.master_id,
                     "pdf_sha256":proposal.pdf_sha256, "profile_version":profile.version,

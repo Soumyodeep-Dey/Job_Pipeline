@@ -100,7 +100,7 @@ def test_checklist_unknown_resume_and_confirmation(client, prepared):
     assert client.put('/jobs/apply/preparation', json=prepared | {'resume_id': 'missing'}).status_code == 422
     assert client.get('/jobs/apply/preparation').json()['preparation'] is None
     result = client.put('/jobs/apply/preparation', json=prepared | {'checklist': {}}).json()
-    assert len(result['blockers']) == 3
+    assert result["resume_files_verified"] and len(result["blockers"]) == 2
     assert client.post('/jobs/apply/application', json=submission()).status_code == 409
     client.put('/jobs/apply/preparation', json=prepared)
     assert client.post('/jobs/apply/application', json=submission() | {'confirmed_submitted': False}).status_code == 422
@@ -121,8 +121,13 @@ def test_only_confirmed_facts_in_template(client, prepared):
 
 
 def test_unknown_coverage_manual_and_followup_lifecycle(client, prepared):
-    client.post('/jobs/apply/resume-assessment', json={'required_skills': ''})
-    approve_resume(client)
+    from conftest import confirm_phase9
+    path = '/jobs/apply/resume-proposals'
+    original = client.get(path).json()[0]
+    client.post('/jobs/apply/resume-assessment', json={'required_skills': ''}).raise_for_status()
+    confirm_phase9(client, "apply")
+    retained = client.post(path, json={'resume_id': 'strong'}).json()
+    assert retained['id'] == original['id'] and retained['status'] == 'approved'
     result = client.put('/jobs/apply/preparation', json=prepared).json()
     assert result['selected_resume_match_percent'] is None
     assert result['ready'] is False

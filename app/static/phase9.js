@@ -63,8 +63,8 @@ async function renderEligibility(job,panel,version) {
   const preview=requirements.suggested.preview;
   if(!requirements.review_current && preview) {
     section.append(node('p',preview.percent==null?'No reliable skill percentage yet. Confirm required skills below.':
-      'Estimated master coverage '+preview.percent+'% · Matched: '+(preview.matched.join(', ')||'none')+' · Missing: '+(preview.missing.join(', ')||'none')));
-    section.append(node('p','Only confirmed requirements count toward the reviewed eligibility decision.','muted'));
+      'Matched skill keywords · '+(preview.matched.join(', ')||'none')+' · Missing: '+(preview.missing.join(', ')||'none')));
+    section.append(node('p','The keyword list excludes unresolved conditions. Confirm only requirements you checked against the posting.','muted'));
   }
   section.append(jsonDetails('Extraction source evidence',requirements.suggested.evidence));
   const specs=[['required_skills','Mandatory skills — one per line','list'],['preferred_skills','Preferred skills — one per line','list'],
@@ -75,8 +75,8 @@ async function renderEligibility(job,panel,version) {
   const form=node('form'), fields={};for(const [key,label,type] of specs){const el=valueControl(type,data[key]);fields[key]=el;form.append(labelled(label,el));}
   const note=node('textarea');note.required=true;note.maxLength=3000;note.placeholder='Explain the source and any corrections; distinguish total experience from domain-specific requirements.';
   const [confirmation,confirmed]=checkField('I reviewed these requirements against the current posting');confirmed.required=true;
-  form.append(labelled('Review evidence and corrections',note),confirmation,node('p','Saving a review updates mandatory skills and invalidates earlier résumé approval. Recreate and approve the job-specific résumé afterwards.','muted'),node('button','Save reviewed requirements'));
+  form.append(labelled('Review evidence and corrections',note),confirmation,node('p','Saving rechecks eligibility. Unchanged wording keeps its approval for this posting and master. Review a new draft if the text changes.','muted'),node('button','Save reviewed requirements'));
   form.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(specs.map(([key,_,type])=>[key,valueFrom(fields[key],type)]));
-    action(form,async()=>{await send(path+'/requirements','PUT',{expected_version:requirements.version,source_hash:requirements.source_hash,confirmed:confirmed.checked,review_note:note.value,data});notice('Requirements reviewed. Recheck eligibility and approve a fresh résumé version before applying.');await refreshJob(job);});};
+    action(form,async()=>{await send(path+'/requirements','PUT',{expected_version:requirements.version,source_hash:requirements.source_hash,confirmed:confirmed.checked,review_note:note.value,data});notice('Requirements saved. Check eligibility and résumé status below.');await refreshJob(job);});};
   section.append(form);panel.append(section);
 }

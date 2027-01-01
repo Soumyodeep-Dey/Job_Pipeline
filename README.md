@@ -2,9 +2,9 @@
 
 A Python, FastAPI and PostgreSQL project for discovering jobs and tracking applications, built in cumulative phases. **Phase 1 remains the foundation; Phase 2 adds discovery on top of it.**
 
-**Current phase — [Phase 12 · Job matching and tailored résumé drafts](docs/PHASE12.md)**
+**Current phase — [Phase 12.2 · Preview and verify tailored résumés](docs/PHASE12_2.md)**
 
-Open [Job review](http://localhost:8000/) with the credentials from your private `.env`. Choose **India · open matches** and **Review priority**. Select a job to see skill evidence, open questions and the proposed résumé. Check the original posting, save reviewed requirements, then review the exact résumé version. An 80% required-skill match may approve a job. You still approve each résumé before the enabled sender can use it.
+Open [Job review](http://localhost:8000/) with the credentials from your private `.env`. Choose **India · open matches** and **Review priority**. Select a job to see skill evidence, open questions and the proposed résumé. Check the original posting and save reviewed requirements. **Preview tailored résumé** checks the draft without replacing a saved version. Only choose **Save as pending résumé** when ready for a new review. An 80% required-skill match may approve a job. You still approve each résumé before the enabled sender can use it.
 
 [Phase 11](docs/PHASE11.md) continues to refresh employer listings. The application limit remains five per day from 9 AM IST, subject to availability, eligibility, answers and supported forms. All previous guides are listed below.
 
@@ -28,6 +28,7 @@ Open [Job review](http://localhost:8000/) with the credentials from your private
 | 10.5 — Master résumé | Compare source versions, review evidence, activate one PDF | Implemented | [Phase 10.5](docs/PHASE10_5.md) |
 | 11 — India vacancy review | Follow official openings links, refresh employer boards, retire stale listings and preview requirements against the master résumé | Implemented for supported boards | [Phase 11](docs/PHASE11.md) |
 | 12 — Job matching and tailored drafts | Review priority, required and preferred evidence, project selection, version protection and extraction quality | Implemented locally | [Phase 12](docs/PHASE12.md) |
+| 12.2 — Focused résumé review | Role-specific summary, selected experience, source comparison, verified exports and application checks | Implemented locally | [Phase 12.2](docs/PHASE12_2.md) |
 
 Phase 8 keeps résumé approval separate from job-match approval. Review and explicitly approve each job-specific version before exporting or using the normal submission-recording flow. Choose AI Engineer, Data Engineer or custom designations under **Background tasks → Target designations**. The existing worker uses the saved selection; changing a designation never adds unproven résumé skills.
 

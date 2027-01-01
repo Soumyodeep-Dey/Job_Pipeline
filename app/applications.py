@@ -1,4 +1,5 @@
 """Prepare locally, then record an application the user submitted externally."""
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ApplicationPreparation, Company, Job, Resume, ResumeAssessment
+from app.models import ApplicationPreparation, Company, Job, JobEvidence, Resume, ResumeAssessment
 from app.resumes import assess, resume_contains, skills_list, master_resume_id
 
 router = APIRouter(tags=["Application preparation"])
@@ -80,6 +81,15 @@ def get_job(db, job_id, lock=False):
     return job
 
 
+def extra_documents(db, job):
+    evidence = db.get(JobEvidence, job.job_id)
+    if not evidence:
+        return []
+    text = evidence.explanation.get("requirements_text") or evidence.description or ""
+    docs = r"\b(?:cover letter|transcripts?|writing samples?|reference letters?|portfolio files?|degree certificates?|marksheets?|proof of (?:education|employment)|additional documents?)\b"
+    return sorted({m.group(0).lower() for m in re.finditer(docs, text, re.I)})
+
+
 def readiness(db, job, preparation):
     blockers = []
     from app.discovery.service import get_profile
@@ -101,6 +111,13 @@ def readiness(db, job, preparation):
             blockers.append(approval_blocker)
         elif preparation and approved.master_id != preparation.resume_id:
             blockers.append("Preparation must use the approved proposal's master resume")
+    from app.phase9 import source_hash
+    extras = extra_documents(db, job)
+    files_ready = bool(approved and approved.evidence.get("verified_pages"))
+    extras_ready = bool(preparation and preparation.checklist.get("documents_ready")
+                        and preparation.checklist.get("document_source") == source_hash(db, job))
+    if extras and not extras_ready:
+        blockers.append("Check additional documents in the posting: " + ", ".join(extras))
     if preparation:
         if preparation.resume_id != master_resume_id(db) and not preparation.submitted_on:
             blockers.append("Update preparation to the configured master résumé")
@@ -109,8 +126,7 @@ def readiness(db, job, preparation):
         if resume and requirements:
             score = 100 * sum(resume_contains(approved.content if approved else resume.text, s) for s in requirements) / len(requirements)
         for key, label in (("posting_open", "Confirm the posting is still open"),
-                           ("location_eligible", "Confirm location/work eligibility"),
-                           ("documents_ready", "Have the selected résumé and required documents ready")):
+                           ("location_eligible", "Confirm location/work eligibility")):
             if not preparation.checklist.get(key):
                 blockers.append(label)
         if preparation.submitted_on:
@@ -121,7 +137,8 @@ def readiness(db, job, preparation):
         blockers.append("Job must have Approved status")
     if not job.human_approval and (score is None or score < 80):
         blockers.append("Selected résumé coverage is below 80% or unknown: manual approval required")
-    return {"ready": not blockers, "blockers": blockers, "selected_resume_match_percent": score,
+    return {"resume_files_verified": files_ready, "additional_documents": extras,
+            "extra_documents_confirmed": extras_ready, "ready": not blockers, "blockers": blockers, "selected_resume_match_percent": score,
             "approval_method": "manual" if job.human_approval else "automatic" if score is not None and score >= 80 else "pending"}
 
 
@@ -152,6 +169,9 @@ def save_preparation(job_id: str, payload: PreparationInput, db: DB):
         db.add(preparation)
     for key, value in payload.model_dump().items():
         setattr(preparation, key, value)
+    if payload.checklist.documents_ready and extra_documents(db, job):
+        from app.phase9 import source_hash
+        preparation.checklist = {**preparation.checklist, "document_source": source_hash(db, job)}
     # Re-evaluate the exact chosen version; never reuse another résumé's high score.
     if job.status in ("New", "Shortlisted", "Approved"):
         result = assess(db, job, resume.id)

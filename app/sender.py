@@ -92,7 +92,7 @@ def consider(db, job):
             create_proposal(job.job_id,ProposalInput(),db)
         return None
     approved, _ = approved_proposal(db,job)
-    if job.status != "Approved" or not approved:
+    if job.status != "Approved" or not approved or not approved.evidence.get("verified_pages"):
         return None
     url = destination(job,ev)
     if not url:
@@ -110,6 +110,9 @@ def consider(db, job):
     if not profile or not all(profile.data.get(k) for k in ("full_name","email")):
         return None
     if eligibility(db,job)["status"] != "eligible":
+        return None
+    from app.applications import extra_documents
+    if not prep and extra_documents(db, job):
         return None
     if prep and not readiness(db,job,prep)["ready"]:
         return None

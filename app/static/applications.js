@@ -2,12 +2,12 @@
 function labelled(text, input) { const label=node('label',text);label.append(input);return label; }
 function inputField(type, value='') { const input=node('input');input.type=type;input.value=value;return input; }
 function checkField(text, checked=false) { const input=inputField('checkbox');input.checked=checked;input.style.width='auto';return [labelled(text+' ',input),input]; }
-async function renderPreparation(job, panel, version) {
+async function renderPreparation(job, panel, version, resumeState) {
   const id=encodeURIComponent(job.job_id), path=`/jobs/${id}/preparation`;
   const state=await api(path);
   if(version!==detailVersion) return;
   const prep=state.preparation;
-  const section=node('section',undefined,'card');section.append(node('h2','Application preparation'));
+  const section=node('section',undefined,'card');section.id='application-preparation';section.append(node('h2','Application preparation'));
   section.append(node('p',state.ready?'Ready to record your external submission.':state.blockers.join(' · '),'muted'));
   if(prep?.submitted_on) {
     section.append(node('p',`Submitted ${prep.submitted_on} via ${prep.channel}. Reference: ${prep.reference || '—'}`));
@@ -21,20 +21,28 @@ async function renderPreparation(job, panel, version) {
   const form=node('form'), resume=node('select');resume.required=true;
   resume.append(option('','Select the résumé you will use'));
   resumes.forEach(r=>resume.append(option(r.id,`${r.filename} · ${r.id.slice(0,12)}`)));
-  resume.value=prep?.resume_id || '';
+  resume.value=prep?.resume_id || (resumes.length===1?resumes[0].id:'');
   const facts=node('textarea');facts.rows=5;facts.maxLength=20000;
   facts.placeholder='Built a Python API | Project README or résumé page 1';
   facts.value=(prep?.verified_facts || []).map(f=>`${f.text} | ${f.evidence}`).join('\n');
   const [confirmedLabel,confirmed]=checkField('I confirm these optional facts are accurate',Boolean(prep?.verified_facts?.length));
   const checklist={};
   form.append(labelled('Résumé version',resume),labelled('Optional profile facts: one fact | evidence per line',facts),confirmedLabel);
-  for(const [key,text] of [['posting_open','Posting is still open'],['location_eligible','I meet location / work eligibility'],['documents_ready','Selected résumé and required documents are ready']]) {
+  for(const [key,text] of [['posting_open','Posting is still open'],['location_eligible','I meet location / work eligibility']]) {
     const [label,input]=checkField(text,prep?.checklist[key]);checklist[key]=input;form.append(label);
+  }
+  form.append(node('p',state.resume_files_verified?'PDF and DOCX verified automatically.':'Approve the current draft to verify both files.'));
+  if(state.additional_documents.length) {
+    const [label,input]=checkField('I checked the posting and have any required additional documents · '+state.additional_documents.join(', '),state.extra_documents_confirmed);
+    checklist.documents_ready=input;
+    form.append(label);
   }
   const draft=node('textarea');draft.rows=8;draft.maxLength=20000;draft.value=prep?.draft || '';
   const notes=node('textarea');notes.maxLength=10000;notes.value=prep?.notes || '';
   form.append(labelled('Editable application draft (optional)',draft),labelled('Private preparation notes',notes));
-  form.append(node('p','Saving evaluates this exact résumé. Checklist items confirm practical readiness. 80%+ coverage can approve a job match, but the current job-specific résumé still needs your explicit approval above. Upload that approved export on the employer site.','muted'));
+  form.append(node('p',resumeState==='approved'
+    ? 'Your job-specific résumé is approved. Confirm the checklist separately and save preparation.'
+    : 'Saving evaluates the selected résumé. Job approval and approval of the exact résumé version are separate checks.','muted'));
   form.append(node('button','Save preparation'));
   form.onsubmit=e=>{e.preventDefault();action(form,async()=>{
     const verified_facts=facts.value.split('\n').filter(l=>l.trim()).map(line=>{const split=line.indexOf('|');if(split<1)throw new Error('Each fact needs a | followed by its evidence.');return {text:line.slice(0,split).trim(),evidence:line.slice(split+1).trim(),confirmed:confirmed.checked};});

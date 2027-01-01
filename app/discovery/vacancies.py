@@ -86,7 +86,7 @@ def reconcile_board(db, company, board, postings, result, run, complete, candida
                 check.update(state="excluded", reason="The revised posting failed discovery rules.")
             ev.explanation = {**ev.explanation, "requirements_text": p.get("requirements_text", p["description"])}
         # Even if a removed listing later returns, old consent must not silently send it.
-        if check["state"] != "listed" or check.get("revised_at") == timestamp:
+        if check["state"] != "listed":
             for proposal in db.scalars(select(ResumeProposal).where(
                     ResumeProposal.job_id == job.job_id, ResumeProposal.status.in_(["pending", "approved"]))):
                 proposal.status = "superseded"
