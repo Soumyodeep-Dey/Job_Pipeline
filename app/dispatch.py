@@ -48,8 +48,15 @@ def destination(job, evidence):
         return None
     return f"https://{url.netloc}{url.path.rstrip('/')}"
 
-def packet(db, job):
+def packet(db, job, *, project_preparation=False):
     prep = db.get(ApplicationPreparation, job.job_id)
+    # Mirror the sender's prospective checklist without persisting it or marking the posting verified.
+    if project_preparation and prep is None:
+        from app.resumes import master_resume_id
+        selected = master_resume_id(db)
+        if selected:
+            prep = ApplicationPreparation(job_id=job.job_id, resume_id=selected,
+                                          checklist={"posting_open": True, "location_eligible": True})
     state = readiness(db, job, prep)
     url = destination(job, db.get(JobEvidence, job.job_id))
     reasons = list(state["blockers"])

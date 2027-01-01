@@ -1,6 +1,6 @@
 # Phase 12.2 · Preview before applying
 
-[All phases](../README.md) · [Phase 12 matching](PHASE12.md)
+[All phases](../README.md) · [Next → Daily application plan](PHASE13.md) · [Phase 12 matching](PHASE12.md)
 
 ## Review one application
 

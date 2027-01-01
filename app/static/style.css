@@ -94,5 +94,17 @@ h1{font-size:25px}
 .job-card small.review-label {margin-top:.55rem}
 .job-card small {display:block;line-height:1.45;overflow-wrap:anywhere}
 .job-card br {display:none}
+#daily-plan {margin:1.1rem 0}
+#daily-plan .section-heading {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.5rem}
+.daily-counts {display:grid;grid-template-columns:repeat(4,1fr);gap:.65rem;margin-top:.8rem}
+.daily-counts div {background:#edf5f1;padding:.9rem;border-radius:.65rem;display:grid;gap:.2rem}
+.daily-counts strong {font-size:1.7rem;color:#12594e;line-height:1}
+.daily-list {max-height:24rem;overflow:auto}
+.daily-row {display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.85rem .3rem;border-top:1px solid #dce7df;overflow-wrap:anywhere}
+.daily-row small {display:block;margin-top:.25rem;color:#476357}
+.daily-row button {flex-shrink:0}
+.daily-row details {margin:.4rem 0 0}
+#job-decision,#application-preparation {scroll-margin-top:5rem}
+@media(max-width:650px){.daily-counts{grid-template-columns:repeat(2,1fr)}.daily-row{align-items:stretch;flex-direction:column;gap:.5rem}}
 #tailored-review,#requirements-review {scroll-margin-top:5rem;overflow-wrap:anywhere}
 #tailored-review pre {max-height:55vh;background:#fff;color:#20332f;padding:1rem;line-height:1.55;font-family:inherit;overflow:auto}

@@ -199,12 +199,18 @@ def test_dashboard_review_navigation(opportunities):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", serve)
         page.goto("http://localhost/")
-        page.locator(".job-card").filter(has_text="AI Engineer").first.click()
+        plan = page.locator("#daily-plan")
+        plan.get_by_text("Slots left", exact=True).wait_for()
+        row = plan.locator(".daily-row").filter(has_text="AI Engineer").first
+        row.locator("summary").click()
+        assert "assisted" in row.inner_text().lower()
+        row.get_by_role("button", name="Open job").click()
         page.locator("#tailored-review").wait_for()
         assert "100%" in page.locator("section.match-card").inner_text()
         page.get_by_text("2. Review résumé", exact=True).click()
         assert page.locator("#tailored-review details[open] pre").first.inner_text().startswith("Test Candidate")
         page.set_viewport_size({"width": 390, "height": 844})
+        assert plan.bounding_box()["width"] <= 390
         assert page.locator("section.match-card").bounding_box()["width"] <= 390
         section = page.locator("#tailored-review")
         section.get_by_text("Preview tailored résumé", exact=True).click()

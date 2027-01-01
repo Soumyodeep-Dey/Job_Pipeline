@@ -24,6 +24,7 @@ async function action(control, work) {
 function option(value, text) { const el=node('option',text); el.value=value; return el; }
 statuses.forEach(s => $('filter-status').append(option(s,s)));
 function show(view) {
+  if(view==='jobs')loadDailyPlan();
   if(view==='resumes') showMasterDraft().catch(error=>notice(error.message,true));
   if(view==='automation')loadDispatch().catch(e=>notice(e.message,true));
   if(view==='profile') loadApplicantProfile().catch(error=>notice(error.message,true));
@@ -50,6 +51,7 @@ function vacancyLabel(info) {
 }
 async function loadJobs() {
   const version=++jobsVersion;
+  loadDailyPlan();
   const params=new URLSearchParams();
   for(const input of $('filters').elements) if(input.name && input.value.trim()) params.set(input.name,input.value.trim());
   params.set('offset',offset); params.set('limit',20);
@@ -192,4 +194,5 @@ async function loadDiagnostics(){
 }
 async function loadWorkspace(){notice('Loading workspace…');const results=await Promise.allSettled([loadJobs(),loadResumes(),loadRuns(),loadDiagnostics(),(async()=>{[companies,coverage]=await Promise.all([allPages('/companies'),allPages('/discovery/coverage')]);renderCompanies();})()]);const errors=results.filter(r=>r.status==='rejected');notice(errors.length?errors.map(r=>r.reason.message).join(' · '):'Workspace ready.',errors.length>0);}
 $('refresh').onclick=()=>action($('refresh'),async()=>{await loadWorkspace();if(selected)await refreshJob(selected);});
+$('check-plan').onclick=()=>action($('check-plan'),loadDailyPlan);
 loadWorkspace();

@@ -39,7 +39,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Job Pipeline - Phase 12.2", lifespan=lifespan)
+app = FastAPI(title="Job Pipeline - Phase 13", lifespan=lifespan)
 app.add_middleware(SecurityMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(","))
 app.include_router(operations_router)
@@ -71,6 +71,8 @@ app.include_router(phase9_router)
 from app.dispatch import router as dispatch_router
 from app.form_questions import router as questions_router
 app.include_router(dispatch_router)
+from app.daily_plan import router as daily_plan_router
+app.include_router(daily_plan_router)
 app.include_router(questions_router)
 DB = Annotated[Session, Depends(get_db)]
 

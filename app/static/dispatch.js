@@ -93,10 +93,10 @@ async function loadDispatch() {
     box.replaceChildren(node('h2', 'Automatic applications'),
       node('p', state.enabled ? 'Sending enabled for eligible, approved jobs.' : 'Sending paused.'),
       node('p', 'Daily from 9:00 AM IST · up to ' + schedule.daily_limit + ' applications · ' + schedule.used + ' slots used today · ' + schedule.remaining + ' remaining.'),
-      node('p', !schedule.window_open ? 'Waiting for 9:00 AM India time.' :
+      node('p', !state.enabled ? 'Resume sending only after checking the daily plan.' : !schedule.window_open ? 'Waiting for 9:00 AM India time.' :
         !schedule.remaining ? 'Daily limit reached. Next allowance starts at 9:00 AM India time.' : 'The sender checks ready jobs every 30 seconds.'));
     const toggle = node('button', state.enabled ? 'Pause automatic applications' : 'Enable automatic applications');
-    toggle.onclick = () => action(toggle, async () => { await send('/dispatch', 'PUT', {enabled:!state.enabled}); await loadDispatch(); });
+    toggle.onclick = () => action(toggle, async () => { await send('/dispatch', 'PUT', {enabled:!state.enabled}); await loadDispatch(); await loadDailyPlan(); });
     box.append(toggle, node('p', 'Keep Docker and your computer running and awake. Review each job’s requirements and résumé. Fewer than five may be sent when fewer jobs are ready. Questions and uncertain results do not block other ready jobs.'));
     for (const record of state.attempts) {
       const line = node('p', record.role + ' · ' + record.state + ' · ' + record.message);
